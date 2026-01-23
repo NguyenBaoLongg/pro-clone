@@ -1,0 +1,13 @@
+{
+  "zoom_factor": 1.4,
+  "manual_x_offset": 0,
+  "manual_y_offset": 0,
+  "cut_start_seconds": 2.0,
+  "frame_filename": "FR CARHUB.png",
+  "font_filename": "Inter_18pt-Bold.ttf",
+  "logo_filename": "",
+  "logo_width": 1080,
+  "logo_x": "center",
+  "logo_y": "center",
+  "logo_padding": 0
+}

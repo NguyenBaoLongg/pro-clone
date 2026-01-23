@@ -1,11 +1,11 @@
 import streamlit as st
 import time
+# Đảm bảo bạn import đúng file chứa hàm get_data_from_sheet mới sửa
 from services.sheet_api import get_data_from_sheet, save_title_audio_to_sheet
 from services.tts_api import generate_voice, check_request_status
 from modules.scraper import scrape_article_content
 from config.settings import save_user_settings
 
-# Bỏ tham số work_mode vì hàm này sẽ tự quyết định mode
 def render_left_panel(api_key, sheet_url, voice_id):
     # ==========================================
     # PHẦN 1: LOAD DỮ LIỆU & AUTO DETECT
@@ -21,42 +21,53 @@ def render_left_panel(api_key, sheet_url, voice_id):
         if not sheet_url: st.error("Thiếu URL Sheet!")
         else:
             with st.spinner("Đang tải & Phân tích dữ liệu..."):
-                url_res, title_text_b, content_text_c, real_row, exist_content_audio, exist_title_audio, prompts, msg = get_data_from_sheet(sheet_url, row_in)
+                try:
+                    # [UPDATE QUAN TRỌNG] Hứng đủ 10 biến (Thêm title_tiktok)
+                    # Nếu file sheet_api chưa cập nhật trả về 10 biến, nó sẽ nhảy vào except
+                    data_tuple = get_data_from_sheet(sheet_url, row_in)
 
-            if url_res or real_row:
+                    if len(data_tuple) == 10:
+                        url_res, title_text_b, content_text_c, real_row, exist_content_audio, exist_title_audio, prompts, original_video_url, title_tiktok, msg = data_tuple
+                    elif len(data_tuple) == 9:
+                        # Fallback cho trường hợp cũ (9 biến)
+                        url_res, title_text_b, content_text_c, real_row, exist_content_audio, exist_title_audio, prompts, original_video_url, msg = data_tuple
+                        title_tiktok = "" # Mặc định rỗng
+                    else:
+                        st.error(f"Lỗi API: Hàm trả về {len(data_tuple)} giá trị, nhưng cần 10.")
+                        return
+
+                except Exception as e:
+                    st.error(f"Lỗi cấu trúc dữ liệu: {e}")
+                    return
+
+            if msg == "OK":
                 st.session_state['current_sheet_row'] = real_row
                 st.info(f"Đã load dòng: {real_row}")
 
+                # [UPDATE] Lưu các biến quan trọng vào Session để dùng bên Right Panel
+                st.session_state['original_video_url'] = original_video_url
+                st.session_state['title_tiktok'] = title_tiktok # [QUAN TRỌNG] Lưu Caption TikTok
+
                 # ========================================================
-                # [LOGIC MỚI] NHẬN DIỆN CHẾ ĐỘ THEO TỪ KHÓA CHÍNH XÁC
+                # [LOGIC] NHẬN DIỆN CHẾ ĐỘ
                 # ========================================================
-                detected_mode = "Remix_Manual" # Mặc định
+                detected_mode = "Remix_Manual"
                 data_col_a = str(url_res).strip().lower() if url_res else ""
 
-                # 1. Kiểm tra chính xác cụm từ người dùng yêu cầu
                 if "clone video có sẵn tư liệu" in data_col_a:
                     detected_mode = "Remix_Source"
-
                 elif "clone video không có tư liệu" in data_col_a:
                     detected_mode = "Remix_Manual"
-
-                # 2. Nếu không phải 2 cụm từ trên, kiểm tra xem có phải Link không
                 elif "http" in data_col_a:
-                    # Nếu là link, kiểm tra xem có phải file video trực tiếp không để tránh lỗi Scraper
                     is_video_file = any(ext in data_col_a for ext in ['.mp4', '.mov', '.avi', 'drive.google.com'])
-
                     if is_video_file:
-                        detected_mode = "Remix_Source" # Link video -> Vẫn tính là có tư liệu
+                        detected_mode = "Remix_Source"
                     else:
-                        detected_mode = "Article"      # Link bài viết -> Link Báo
-
+                        detected_mode = "Article"
                 else:
-                    # Các trường hợp còn lại (Text thường, trống...)
                     detected_mode = "Remix_Manual"
 
-                # Lưu chế độ vào Session
                 st.session_state['work_mode'] = detected_mode
-                # ========================================================
 
                 # --- XỬ LÝ TEXT & MEDIA ---
                 final_title = title_text_b if title_text_b else ""
@@ -64,35 +75,33 @@ def render_left_panel(api_key, sheet_url, voice_id):
 
                 st.session_state['scraped_images'] = []
                 st.session_state['sheet_image_prompts'] = prompts
+                st.session_state['combined_hints'] = prompts
                 st.session_state['source_video_url'] = ""
 
-                # Xử lý chi tiết theo chế độ
+                # Thông báo chế độ
                 if detected_mode == "Article":
                     st.success("📰 Mode: BÀI BÁO (Link Báo)")
                     with st.spinner("Đang cào nội dung..."):
-                        scraped_title, scraped_txt, imgs, s_msg = scrape_article_content(url_res)
-
-                        if not final_title: final_title = scraped_title
-                        if not final_content: final_content = scraped_txt if scraped_txt else content_text_c
-                        if imgs: st.session_state['scraped_images'] = imgs
-                        else: st.warning("Không tìm thấy ảnh.")
+                        if "http" in data_col_a and not "clone" in data_col_a:
+                            scraped_title, scraped_txt, imgs, s_msg = scrape_article_content(url_res)
+                            if not final_title: final_title = scraped_title
+                            if not final_content: final_content = scraped_txt if scraped_txt else content_text_c
+                            if imgs: st.session_state['scraped_images'] = imgs
+                        else:
+                            st.info("Dùng dữ liệu có sẵn trên Sheet.")
 
                 elif detected_mode == "Remix_Source":
                     st.success("🎥 Mode: CLONE CÓ TƯ LIỆU")
-                    # Nếu là link video thật thì lưu, nếu là text keyword thì không lưu URL
-                    if "http" in data_col_a:
-                        st.session_state['source_video_url'] = url_res
-                        st.caption(f"Source Link: {url_res}")
+                    if original_video_url:
+                        st.caption(f"Video gốc (Cột H): {original_video_url}")
                     else:
-                        st.info("ℹ️ Đã nhận diện từ khóa. Hãy Upload Video bên phải.")
-
+                        st.warning("⚠️ Chưa có link video gốc ở Cột H!")
                     if not final_title: final_title = "Video Remix Title"
 
-                else: # Remix_Manual
+                else:
                     st.warning("🛠️ Mode: CLONE KHÔNG TƯ LIỆU")
                     if not final_title and not "http" in data_col_a and url_res:
                         final_title = url_res
-                    st.caption("👉 Hãy sang cột phải Upload Video nền.")
 
                 # === CẬP NHẬT GIAO DIỆN ===
                 st.session_state['input_title_voice'] = final_title

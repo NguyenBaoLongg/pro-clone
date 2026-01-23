@@ -1,0 +1,6 @@
+2026/01/23-21:20:32.121 1fbc Reusing MANIFEST D:\workspace\Python\App\app\tiktok_profile_data\Default\IndexedDB\https_www.tiktok.com_0.indexeddb.leveldb/MANIFEST-000001
+2026/01/23-21:20:32.122 1fbc Recovering log #3
+2026/01/23-21:20:32.143 1fbc Reusing old log D:\workspace\Python\App\app\tiktok_profile_data\Default\IndexedDB\https_www.tiktok.com_0.indexeddb.leveldb/000003.log 
+2026/01/23-21:20:57.398 6c54 Level-0 table #5: started
+2026/01/23-21:20:57.415 6c54 Level-0 table #5: 2108663 bytes OK
+2026/01/23-21:20:57.417 6c54 Delete type=0 #3

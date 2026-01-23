@@ -8,7 +8,7 @@ from ui.right_panel import render_right_panel
 setup_page()
 init_session_state()
 
-# 2. Render Sidebar (Giao diện chung, không chọn chế độ nữa)
+# 2. Render Sidebar (Giao diện chung, không chọn chế độĐã cập nhật link Voice lên Google Sheet nữa)
 # Bây giờ hàm này chỉ trả về 3 giá trị
 api_key, sheet_url, voice_id = render_sidebar()
 

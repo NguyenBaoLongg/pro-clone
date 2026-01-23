@@ -10,7 +10,7 @@ else:
     APP_PATH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # === 2. CÁC FOLDER CON (ASSETS) ===
-SETTINGS_FILE = os.path.join(APP_PATH, "user_settings.json")
+SETTINGS_FILE = os.path.join(APP_PATH, "../user_settings.json")
 UPLOAD_TEMP_DIR = os.path.join(APP_PATH, "assets", "User_Uploads")
 IMAGE_ROOT_DIR = os.path.join(APP_PATH, "assets", "Downloaded_Images")
 FRAME_DIR = os.path.join(APP_PATH, "assets", "frame")
@@ -65,11 +65,11 @@ def save_user_settings(api_key, sheet_url, voice_id):
     except:
         return False
 
-# === 4. KHỞI TẠO GIÁ TRỊ MẶC ĐỊNH (SỬA LỖI IMPORT) ===
-# Gọi hàm load ngay khi file này được import để lấy giá trị đã lưu
-_current_settings = load_user_settings()
+# === 4. KHỞI TẠO GIÁ TRỊ MẶC ĐỊNH ===
+# [SỬA QUAN TRỌNG] Đặt tên biến là LOADED_SETTINGS để các file khác import được
+LOADED_SETTINGS = load_user_settings()
 
 # Các biến này sẽ được sidebar.py import
-API_KEY = _current_settings["api_key"]
-DEFAULT_SHEET_URL = _current_settings["sheet_url"]
-DEFAULT_VOICE_ID = _current_settings["voice_id"]
+API_KEY = LOADED_SETTINGS["api_key"]
+DEFAULT_SHEET_URL = LOADED_SETTINGS["sheet_url"]
+DEFAULT_VOICE_ID = LOADED_SETTINGS["voice_id"]

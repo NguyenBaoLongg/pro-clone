@@ -71,16 +71,14 @@ def create_slide_with_effect(image_path, duration, target_res):
     fg_clip = ImageClip(np.array(fg_img_resized)).set_duration(duration).set_position("center")
 
     # 3. HIỆU ỨNG ZOOM (IN/OUT) CHO TỪNG HÌNH
-    # Tốc độ zoom chậm: 0.02 (2%)
-    zoom_speed = 0.02
+    zoom_speed = 0.05
     zoom_mode = random.choice(['in', 'out'])
 
     if zoom_mode == 'in':
-        # Zoom In: Từ 1.0 -> 1.0 + (speed * t)
+        # Zoom In: Từ 1.0 -> 1.05
         fg_clip = fg_clip.resize(lambda t: 1 + (zoom_speed/duration) * t)
     else:
-        # Zoom Out: Từ to -> nhỏ
-        # start = 1.05, end = 1.0
+        # Zoom Out: Từ 1.05 -> 1.0
         start_zoom = 1 + zoom_speed
         fg_clip = fg_clip.resize(lambda t: start_zoom - (zoom_speed/duration) * t)
 

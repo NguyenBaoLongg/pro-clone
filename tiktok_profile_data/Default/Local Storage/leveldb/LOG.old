@@ -1,0 +1,9 @@
+2026/01/23-21:20:30.101 200c Reusing MANIFEST D:\workspace\Python\App\app\tiktok_profile_data\Default\Local Storage\leveldb/MANIFEST-000001
+2026/01/23-21:20:30.107 200c Recovering log #20
+2026/01/23-21:20:30.108 200c Level-0 table #23: started
+2026/01/23-21:20:30.120 200c Level-0 table #23: 41295 bytes OK
+2026/01/23-21:20:30.121 200c Recovering log #22
+2026/01/23-21:20:30.124 200c Reusing old log D:\workspace\Python\App\app\tiktok_profile_data\Default\Local Storage\leveldb/000022.log 
+2026/01/23-21:20:30.125 200c Delete type=0 #20
+2026/01/23-21:21:14.430 6ca8 Level-0 table #25: started
+2026/01/23-21:21:14.437 6ca8 Level-0 table #25: 51434 bytes OK
