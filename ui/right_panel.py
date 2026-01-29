@@ -27,18 +27,19 @@ def add_image_to_queue(url_to_add):
     else: st.toast("⚠️ Ảnh này đã có rồi.")
 
 def render_right_panel(sheet_url):
+    # --- [MỚI] LẤY CẤU HÌNH THỜI GIAN TỪ SIDEBAR ---
+    # Nếu chưa có (chưa nhấn lưu lần nào), sẽ dùng giá trị mặc định
+    timing = st.session_state.get('global_timing', {
+        "img_duration": 3.5,
+        "transition_dur": 0.5,
+        "intro_dur": 2.5,
+        "end_padding": 1.0
+    })
 
-    # Lấy chế độ đã được detect từ Left Panel
     work_mode = st.session_state.get('work_mode', 'Remix_Manual')
-
-    # [QUAN TRỌNG] Lấy Link Video gốc (Cột H) từ Session
     original_video_url = st.session_state.get('original_video_url', '')
-
-    # Tạo Key động cho Uploader
     curr_row = st.session_state.get('current_sheet_row', 'unknown')
     unique_uploader_key = f"vid_uploader_{work_mode}_{curr_row}"
-
-    # Biến lưu lựa chọn kiểu Remix (Mặc định)
     remix_type_selection = "Nhiều thoại"
 
     # ==================================================
@@ -236,15 +237,20 @@ def render_right_panel(sheet_url):
     res_sel = st.selectbox("Độ phân giải:", list(VIDEO_RESOLUTIONS.keys()))
 
     if st.button("🚀 XUẤT VIDEO NGAY", type="primary", width="stretch"):
+
+        # Tìm Frame trong folder (Chế độ thủ công hiện tại chỉ lấy 1 frame làm chung)
         cover = None
         for e in ['png','jpg']:
             fp=os.path.join(FRAME_DIR, f"fr.{e}")
             if os.path.exists(fp): cover=fp; break
+
+        # Tìm Logo
         logo = None
         if os.path.exists(LOGO_DIR):
             for f in os.listdir(LOGO_DIR):
                 if f.endswith(('.png','.jpg')): logo=os.path.join(LOGO_DIR, f); break
 
+        # Tạo Text Layer
         txt_l = None
         if ut:
             with st.spinner("🎨 Đang tạo Text Layer..."):
@@ -274,13 +280,24 @@ def render_right_panel(sheet_url):
                 if not a_url:
                     st.error("❌ Lỗi: Chưa có Voice Kịch bản (Content Audio)!")
                     st.stop()
+
             # --- TRƯỜNG HỢP: BÀI BÁO (Article) ---
             if work_mode == "Article":
                 imgs = st.session_state.get('scraped_images', [])
                 if imgs:
+                    # [FIXED] Gọi hàm với Keywword Arguments để tránh lỗi nhầm vị trí
                     out = create_video_from_scraped_data(
-                        a_url, imgs, VIDEO_RESOLUTIONS[res_sel],
-                        f"vid_img_{int(time.time())}.mp4", cover, txt_l, logo,
+                        audio_url=a_url,
+                        image_list=imgs,
+                        resolution_tuple=VIDEO_RESOLUTIONS[res_sel],
+                        output_filename=f"vid_img_{int(time.time())}.mp4",
+
+                        # Sử dụng cover chung cho cả 2 loại frame trong chế độ thủ công
+                        title_frame_path=cover,
+                        content_frame_path=cover,
+
+                        text_overlay_path=txt_l,
+                        logo_path=logo,
                         title_audio_url=title_audio_url
                     )
                     st.success(f"✅ Xong! Lưu tại: {out}")
@@ -295,27 +312,24 @@ def render_right_panel(sheet_url):
             else:
                 target_vid = None
 
-                # [UPDATE] NẾU LÀ REMIX SOURCE -> LẤY LINK CỘT H
                 if work_mode == "Remix_Source":
                     if original_video_url:
-                        target_vid = original_video_url # Dùng trực tiếp URL
+                        target_vid = original_video_url
                     else:
-                        st.error("❌ Không tìm thấy Link Video gốc (Cột H). Vui lòng kiểm tra lại Google Sheet.")
+                        st.error("❌ Không tìm thấy Link Video gốc (Cột H).")
                         st.stop()
-
-                # NẾU LÀ REMIX MANUAL -> LẤY FILE UPLOAD
                 else:
                     if 'local_video_path' in st.session_state and os.path.exists(st.session_state['local_video_path']):
                         target_vid = st.session_state['local_video_path']
 
                 if target_vid:
-                    # Gọi hàm render (Hệ thống sẽ tự tải về nếu là URL)
+                    # Gọi hàm render Remix
                     out = create_video_from_source_video(
                         audio_url=a_url,
                         source_video_url=target_vid,
                         resolution_tuple=VIDEO_RESOLUTIONS[res_sel],
                         output_filename=f"vid_remix_{int(time.time())}.mp4",
-                        cover_image_path=cover,
+                        cover_image_path=cover, # Lưu ý: Hàm remix này có thể chưa tách 2 frame, nếu cần báo mình sửa nốt
                         text_overlay_path=txt_l,
                         logo_path=logo,
                         remix_type=remix_type_selection,
@@ -324,12 +338,8 @@ def render_right_panel(sheet_url):
                     st.success(f"✅ Xong! Lưu tại: {out}")
                     st.video(out)
                     with open(out, "rb") as f: st.download_button("⬇️ Tải Video", f, out, "video/mp4")
-                    # [DỌN DẸP SAU KHI XONG]
-                    # 1. Xóa file Text Layer
-                    if txt_l and os.path.exists(txt_l):
-                        os.remove(txt_l)
 
-                    # 2. Nếu là File Upload (Manual), xóa file tạm trong máy
+                    if txt_l and os.path.exists(txt_l): os.remove(txt_l)
                     if work_mode != "Remix_Source":
                         if cleanup_temp_file(target_vid):
                             st.toast("🗑️ Đã xóa file gốc tạm thời.")

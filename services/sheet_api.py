@@ -1,126 +1,142 @@
 import requests
-import gspread
-from oauth2client.service_account import ServiceAccountCredentials
+import json
 
-# === HÀM ĐỌC DỮ LIỆU TỪ SHEET ===
+# ==============================================================================
+# 1. HÀM ĐỌC DỮ LIỆU (READ) - [ĐÃ SỬA: BỎ XUỐNG DÒNG]
+# ==============================================================================
 def get_data_from_sheet(script_url, row_number=None):
     if not script_url:
-        return None, None, None, None, None, None, [], "", "", "Chưa nhập URL Sheet"
+        return None
 
+    # Chuẩn bị payload
     payload = {"action": "read"}
-    if row_number: payload["row"] = int(row_number)
+    if row_number:
+        payload["row"] = int(row_number)
 
     try:
-        res = requests.post(script_url, json=payload, timeout=45)
+        # Tăng timeout lên 30s để tránh bị ngắt kết nối sớm nếu mạng chậm
+        res = requests.post(script_url, json=payload, timeout=30)
+
+        # Kiểm tra nếu server trả về lỗi (không phải JSON)
+        if res.status_code != 200:
+            print(f"❌ Lỗi kết nối Sheet: {res.status_code}")
+            return None
+
         data = res.json()
 
         if data.get("status") == "success":
-            # Trả về dữ liệu khớp với JSON trả về từ GAS
-            return (
-                data.get("url", "").strip(),            # 1. URL gốc
-                data.get("title_text", ""),             # 2. Text Tiêu đề
-                data.get("content_text", ""),           # 3. Text Nội dung
-                data.get("row"),                        # 4. Số dòng
-                data.get("existing_content_audio", ""), # 5. Voice Nội dung
-                data.get("existing_title_audio", ""),   # 6. Voice Tiêu đề
-                data.get("image_prompts", []),          # 7. List ảnh
-                data.get("original_video_url", ""),     # 8. Link Video Gốc
-                data.get("title_tiktok", ""),           # 9. [MỚI] Title TikTok (Cột J)
-                "OK"                                    # 10. Msg
-            )
+            # --- XỬ LÝ TEXT: BỎ XUỐNG DÒNG ---
+            raw_title = data.get("title_text", "")
+            # Thay thế xuống dòng bằng khoảng trắng và cắt khoảng trắng thừa 2 đầu
+            clean_title = raw_title.replace("\n", " ").strip() if raw_title else ""
 
-        return None, None, None, None, None, None, [], "", "", f"Lỗi Script: {data.get('message')}"
+            raw_content = data.get("content_text", "")
+            # Thay thế xuống dòng bằng khoảng trắng
+            clean_content = raw_content.replace("\n", " ").strip() if raw_content else ""
+            # ---------------------------------
+
+            return (
+                data.get("url", "").strip(),
+                clean_title,
+                clean_content,
+                data.get("row"),
+                data.get("existing_content_audio", ""),
+                data.get("existing_title_audio", ""),
+                data.get("image_prompts", []),
+                data.get("original_video_url", ""),
+                data.get("title_tiktok", ""),
+                "OK"
+            )
+        else:
+            print(f"⚠️ Sheet báo lỗi: {data.get('message')}")
+            return None
 
     except Exception as e:
-        return None, None, None, None, None, None, [], "", "", str(e)
+        print(f"❌ Lỗi Exception Sheet: {e}")
+        return None
 
-# === CÁC HÀM LƯU AUDIO (GIỮ NGUYÊN) ===
-def save_audio_link_to_sheet(script_url, row, audio_link):
-    try:
-        payload = {"action": "update_audio", "audio_link": audio_link, "row": row}
-        requests.post(script_url, json=payload, timeout=30)
-        return True
-    except: return False
-
-def save_title_audio_to_sheet(script_url, row, audio_link):
-    try:
-        payload = {"action": "update_title_audio", "audio_link": audio_link, "row": row}
-        requests.post(script_url, json=payload, timeout=30)
-        return True
-    except: return False
-
-# === [QUAN TRỌNG] HÀM CẬP NHẬT THÔNG TIN TIKTOK ===
-# Hàm này thay thế cho save_video_path và save_tiktok_link cũ
-# Nó gọi action: "update_tiktok_info" bên GAS
+# ==============================================================================
+# 2. HÀM CẬP NHẬT THÔNG TIN (UPDATE)
+# ==============================================================================
 def update_tiktok_info(script_url, row, file_path=None, link_tiktok=None, title_tiktok=None):
+    """
+    Gửi thông tin cập nhật (Link video, File path...) lên Sheet - GIỮ NGUYÊN
+    """
     try:
         payload = {
             "action": "update_tiktok_info",
             "row": row
         }
-
         if file_path: payload["file_path"] = str(file_path)
         if link_tiktok: payload["link_tiktok"] = str(link_tiktok)
         if title_tiktok: payload["title_tiktok"] = str(title_tiktok)
 
-        # Gửi request
-        requests.post(script_url, json=payload, timeout=30)
+        requests.post(script_url, json=payload, timeout=20)
         return True
     except Exception as e:
-        print(f"❌ Lỗi update tiktok info: {e}")
+        print(f"❌ Lỗi update info: {e}")
         return False
 
 def update_status_to_sheet(sheet_url, row_idx, content):
     """
-    Cập nhật link video hoặc trạng thái vào Cột I (Cột thứ 9) của Sheet.
+    Wrapper đơn giản: Cập nhật link TikTok vào cột Video - GIỮ NGUYÊN
     """
-    try:
-        # 1. Kết nối lại (đảm bảo logic kết nối giống các hàm trên)
-        # Lưu ý: Đảm bảo bạn đã import gspread và ServiceAccountCredentials ở đầu file này rồi
-        scope = ['https://spreadsheets.google.com/feeds', 'https://www.googleapis.com/auth/drive']
-
-        # Đường dẫn file json key (Sửa lại nếu file của bạn tên khác)
-        creds_file = 'config/google_credentials.json'
-
-        creds = ServiceAccountCredentials.from_json_keyfile_name(creds_file, scope)
-        client = gspread.authorize(creds)
-
-        # 2. Mở Sheet
-        sheet = client.open_by_url(sheet_url)
-        worksheet = sheet.get_worksheet(0) # Lấy Tab đầu tiên
-
-        # 3. Ghi vào Cột I (Index = 9)
-        # row_idx phải chuyển về int
-        worksheet.update_cell(int(row_idx), 9, str(content))
-
-        print(f"✅ Đã cập nhật Sheet dòng {row_idx}: {content}")
-        return True
-
-    except Exception as e:
-        print(f"❌ Lỗi cập nhật Sheet: {e}")
-        return False
-
-def update_status_to_sheet(sheet_url, row_idx, content):
-    """
-    Cập nhật trạng thái hoặc link video vào Sheet.
-    Hàm này đóng vai trò Wrapper gọi update_tiktok_info để tránh lỗi Import.
-    """
-    print(f"📝 Đang cập nhật status cho dòng {row_idx}...")
-    # Tận dụng hàm update_tiktok_info đã có để ghi link vào cột Video (Link TikTok)
-    # Nếu muốn ghi vào cột khác, bạn cần sửa Apps Script, nhưng tạm thời ghi vào đây là ổn.
+    print(f"📝 Đang lưu link vào dòng {row_idx}...")
     return update_tiktok_info(sheet_url, row_idx, link_tiktok=content)
 
-def get_last_row_index(sheet_url):
-    """Hàm lấy số thứ tự dòng cuối cùng có dữ liệu"""
+# ------------------------------------------------------------------------------
+# 2 HÀM NÀY ĐỂ KHỚP VỚI APPS SCRIPT "update_voice"
+# ------------------------------------------------------------------------------
+def save_audio_link_to_sheet(script_url, row, audio_link):
+    """Lưu Voice Nội dung (Cột F)"""
     try:
-        # Gửi request action="read" nhưng không chỉ định row để GAS trả về row cuối
+        payload = {
+            "action": "update_voice",
+            "content_voice": str(audio_link),
+            "row": int(row)
+        }
+        requests.post(script_url, json=payload, timeout=20)
+        return True
+    except: return False
+
+def save_title_audio_to_sheet(script_url, row, audio_link):
+    """Lưu Voice Tiêu đề (Cột D)"""
+    try:
+        payload = {
+            "action": "update_voice",
+            "title_voice": str(audio_link),
+            "row": int(row)
+        }
+        requests.post(script_url, json=payload, timeout=20)
+        return True
+    except: return False
+# ------------------------------------------------------------------------------
+
+# ==============================================================================
+# 3. HÀM LẤY DÒNG CUỐI (QUAN TRỌNG - FIX TREO) - GIỮ NGUYÊN
+# ==============================================================================
+def get_last_row_index(sheet_url):
+    """
+    Hàm này lấy dòng cuối cùng có dữ liệu.
+    Đã thêm Timeout ngắn (5s) để không bị treo nếu mạng lag.
+    """
+    try:
+        # Gửi row="" để Apps Script hiểu là muốn lấy thông tin chung (hoặc dòng cuối)
         payload = {"action": "read", "row": ""}
-        response = requests.post(sheet_url, json=payload, headers={'Content-Type': 'application/json'}, timeout=10)
+
+        # Timeout 5s: Nếu quá 5s không trả lời thì bỏ qua để Bot chạy tiếp
+        response = requests.post(sheet_url, json=payload, timeout=10)
+
         data = response.json()
 
         if data.get("status") == "success":
-            # Hàm read của GAS thường trả về dòng nó vừa đọc
+            # Nếu script trả về row, dùng nó. Nếu không, mặc định trả về 0
             return int(data.get("row", 0))
+
+        return 0
+
+    except requests.exceptions.Timeout:
+        print("⚠️ Lấy dòng cuối bị Timeout (quá 5s) -> Bỏ qua.")
         return 0
     except Exception as e:
         print(f"❌ Lỗi lấy dòng cuối: {e}")
