@@ -27,19 +27,18 @@ def add_image_to_queue(url_to_add):
     else: st.toast("⚠️ Ảnh này đã có rồi.")
 
 def render_right_panel(sheet_url):
-    # --- [MỚI] LẤY CẤU HÌNH THỜI GIAN TỪ SIDEBAR ---
-    # Nếu chưa có (chưa nhấn lưu lần nào), sẽ dùng giá trị mặc định
-    timing = st.session_state.get('global_timing', {
-        "img_duration": 3.5,
-        "transition_dur": 0.5,
-        "intro_dur": 2.5,
-        "end_padding": 1.0
-    })
 
+    # Lấy chế độ đã được detect từ Left Panel
     work_mode = st.session_state.get('work_mode', 'Remix_Manual')
+
+    # [QUAN TRỌNG] Lấy Link Video gốc (Cột H) từ Session
     original_video_url = st.session_state.get('original_video_url', '')
+
+    # Tạo Key động cho Uploader
     curr_row = st.session_state.get('current_sheet_row', 'unknown')
     unique_uploader_key = f"vid_uploader_{work_mode}_{curr_row}"
+
+    # Biến lưu lựa chọn kiểu Remix (Mặc định)
     remix_type_selection = "Nhiều thoại"
 
     # ==================================================

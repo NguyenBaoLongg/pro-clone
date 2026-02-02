@@ -1,87 +1,96 @@
 import streamlit as st
 import os
 import json
-import time
 from config.settings import DEFAULT_SHEET_URL, DEFAULT_VOICE_ID, API_KEY
 
 def render_sidebar():
     with st.sidebar:
         st.header("⚙️ Menu Hệ thống")
 
-        # 1. Định nghĩa điều hướng
+        # 1. ĐỊNH NGHĨA NAV_SELECTION (Quan trọng: Phải nằm đây)
         nav_selection = st.radio(
             "Chọn chế độ làm việc:",
-            ["🤖 Auto Bot Manager", "🎬 Edit Video Thủ công", "⏱️ Cấu hình Thời gian"],
+            ["🤖 Auto Bot Manager", "🎬 Edit Video Thủ công"],
             index=0,
-            captions=[
-                "Chạy tự động hàng loạt từ Sheet",
-                "Tải từng video, chỉnh sửa chi tiết",
-                "Cài đặt lịch trình Quét & Nuôi nick hệ thống"
-            ]
+            captions=["Tải từng video, chỉnh sửa chi tiết", "Cấu hình chạy tự động hàng loạt"]
         )
 
         st.divider()
 
         # ============================================================
-        # HIỂN THỊ UI THEO NAV_SELECTION
+        # [BƯỚC 1] LOAD DỮ LIỆU TỪ FILE JSON
         # ============================================================
+        # Giá trị mặc định
+        current_api_key = API_KEY
+        current_sheet_url = DEFAULT_SHEET_URL
+        current_voice_id = DEFAULT_VOICE_ID
+        current_ai_studio_url = ""
 
-        # Nếu là tab Thời gian: Sidebar sẽ không hiển thị input rườm rà
-        if nav_selection == "⏱️ Cấu hình Thời gian":
-            st.info("💡 Bạn đang ở chế độ thiết lập **Lịch trình Hệ thống (Global)**.")
-            st.caption("Vui lòng cấu hình chi tiết ở màn hình bên phải.")
-
-            # Trả về các giá trị mặc định/hiện tại từ file để không gây lỗi biến chưa định nghĩa
-            if os.path.exists("user_settings.json"):
+        # Đọc file settings
+        if os.path.exists("user_settings.json"):
+            try:
                 with open("user_settings.json", "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    return data.get("api_key"), data.get("sheet_url"), data.get("voice_id"), data.get("ai_studio_url"), nav_selection
+                    current_api_key = data.get("api_key", API_KEY)
+                    current_sheet_url = data.get("sheet_url", DEFAULT_SHEET_URL)
+                    current_voice_id = data.get("voice_id", DEFAULT_VOICE_ID)
+                    current_ai_studio_url = data.get("ai_studio_url", "")
+            except Exception as e:
+                st.error(f"⚠️ Lỗi đọc file settings: {e}")
 
-        # Nếu là các tab Manager/Edit: Hiển thị API như bình thường
-        else:
-            st.subheader("🔑 Cấu hình API & Link")
+        # ============================================================
+        # [BƯỚC 2] HIỂN THỊ UI & NÚT LƯU
+        # ============================================================
+        st.subheader("Cấu hình API & Link")
 
-            # Load dữ liệu cũ
-            current_api = API_KEY
-            current_sheet = DEFAULT_SHEET_URL
-            current_voice = DEFAULT_VOICE_ID
-            current_ai = ""
+        api_key = st.text_input("🔑 API Key (TTS):", value=current_api_key, type="password")
+        sheet_url = st.text_input("📊 Link Google Apps Script:", value=current_sheet_url)
+        voice_id = st.text_input("🗣️ Voice ID:", value=current_voice_id)
+        ai_studio_url = st.text_input("🧠 Link Google AI Studio:", value=current_ai_studio_url)
 
-            if os.path.exists("user_settings.json"):
+        # --- NÚT LƯU CẤU HÌNH ---
+        if st.button("💾 LƯU CẤU HÌNH API", type="primary", use_container_width=True):
+            new_settings = {
+                "api_key": api_key.strip(),
+                "sheet_url": sheet_url.strip(),
+                "voice_id": voice_id.strip(),
+                "ai_studio_url": ai_studio_url.strip()
+            }
+
+            try:
+                with open("user_settings.json", "w", encoding="utf-8") as f:
+                    json.dump(new_settings, f, indent=4, ensure_ascii=False)
+                st.success("✅ Đã lưu cấu hình thành công!")
+            except Exception as e:
+                st.error(f"❌ Không lưu được file: {e}")
+
+        st.divider()
+
+        # ============================================================
+        # [BƯỚC 3] QUẢN LÝ COOKIES
+        # ============================================================
+        with st.expander("🍪 Chỉnh sửa Cookies"):
+            st.caption("Dán nội dung Netscape Cookies vào đây để fix lỗi TikTok.")
+
+            current_cookie = ""
+            if os.path.exists("cookies.txt"):
                 try:
-                    with open("user_settings.json", "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                        current_api = data.get("api_key", API_KEY)
-                        current_sheet = data.get("sheet_url", DEFAULT_SHEET_URL)
-                        current_voice = data.get("voice_id", DEFAULT_VOICE_ID)
-                        current_ai = data.get("ai_studio_url", "")
+                    with open("cookies.txt", "r", encoding="utf-8") as f:
+                        current_cookie = f.read()
                 except: pass
 
-            api_key = st.text_input("API Key (TTS):", value=current_api, type="password")
-            sheet_url = st.text_input("Link Google Apps Script:", value=current_sheet)
-            voice_id = st.text_input("Voice ID:", value=current_voice)
-            ai_studio_url = st.text_input("Link Google AI Studio:", value=current_ai)
+            new_cookie = st.text_area("Nội dung cookies.txt:", value=current_cookie, height=150)
 
-            if st.button("💾 LƯU CẤU HÌNH API", type="primary", use_container_width=True):
-                # Chỉ cập nhật phần API, giữ nguyên phần timing trong file json
-                new_data = {"api_key": api_key, "sheet_url": sheet_url, "voice_id": voice_id, "ai_studio_url": ai_studio_url}
-                if os.path.exists("user_settings.json"):
-                    with open("user_settings.json", "r", encoding="utf-8") as f:
-                        old_data = json.load(f)
-                        old_data.update(new_data)
-                        new_data = old_data
+            if st.button("💾 Lưu Cookies", use_container_width=True):
+                if new_cookie.strip():
+                    try:
+                        with open("cookies.txt", "w", encoding="utf-8") as f:
+                            f.write(new_cookie)
+                        st.success("✅ Đã lưu cookies!")
+                    except Exception as e:
+                        st.error(f"Lỗi lưu cookies: {e}")
+                else:
+                    st.warning("Nội dung trống.")
 
-                with open("user_settings.json", "w", encoding="utf-8") as f:
-                    json.dump(new_data, f, indent=4, ensure_ascii=False)
-                st.success("✅ Đã lưu cấu hình API!")
-                time.sleep(0.5)
-                st.rerun()
-
-            st.divider()
-            with st.expander("🍪 Quản lý Cookies"):
-                # ... Code xử lý cookies của bạn ...
-                pass
-
-            return api_key, sheet_url, voice_id, ai_studio_url, nav_selection
-
-    return None, None, None, None, nav_selection
+        # [QUAN TRỌNG] Trả về đủ 5 biến (bao gồm nav_selection)
+        return api_key, sheet_url, voice_id, ai_studio_url, nav_selection

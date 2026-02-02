@@ -81,6 +81,81 @@ def render_auto_bot_page():
     st.markdown("## 🤖 Auto Bot Manager")
 
     # --------------------------------------------------------------------------
+    # PHẦN 1: CẤU HÌNH LỊCH TRÌNH TỔNG (GLOBAL)
+    # --------------------------------------------------------------------------
+    st.info("⏰ **CẤU HÌNH LỊCH TRÌNH (GLOBAL)** - Áp dụng chung cho hệ thống")
+
+    schedule_data = load_schedule_json()
+
+    with st.expander("🛠️ Cài đặt Giờ Quét & Giờ Nuôi Nick", expanded=True):
+        sch_col1, sch_col2 = st.columns(2)
+
+        # --- CỘT 1: GIỜ QUÉT (CRAWL) ---
+        with sch_col1:
+            st.markdown("#### 🕵️ Giờ Quét (Crawl)")
+            st.caption("Thời điểm bot sẽ đi tải video mới (HH:MM).")
+            current_crawls = schedule_data.get("crawl_times", [])
+
+            c_c1, c_c2 = st.columns([2, 1])
+            new_crawl = c_c1.text_input("Thêm giờ (VD: 07:30):", key="new_crawl_input", label_visibility="collapsed", placeholder="07:30")
+            if c_c2.button("➕ Thêm", key="btn_add_crawl", use_container_width=True):
+                if new_crawl and new_crawl not in current_crawls:
+                    current_crawls.append(new_crawl)
+                    current_crawls.sort()
+                    schedule_data["crawl_times"] = current_crawls
+                    save_json(SCHEDULE_FILE, schedule_data)
+                    st.toast(f"✅ Đã thêm giờ: {new_crawl}")
+                    st.rerun()
+
+            if current_crawls:
+                st.write("**Danh sách giờ chạy:**")
+                for t in current_crawls:
+                    r1, r2 = st.columns([4, 1])
+                    r1.code(f"🕒 {t}")
+                    if r2.button("❌", key=f"del_crawl_{t}"):
+                        current_crawls.remove(t)
+                        schedule_data["crawl_times"] = current_crawls
+                        save_json(SCHEDULE_FILE, schedule_data)
+                        st.rerun()
+            else:
+                st.warning("⚠️ Chưa set giờ nào.")
+
+        # --- CỘT 2: GIỜ NUÔI (NURTURE) ---
+        with sch_col2:
+            st.markdown("#### 🍵 Giờ Nuôi (Nurture)")
+            st.caption("Khung giờ hệ thống chỉ tương tác (lướt, like), KHÔNG up bài.")
+            current_wins = schedule_data.get("nurture_windows", [])
+
+            wc1, wc2, wc3 = st.columns([2, 2, 1])
+            n_start = wc1.text_input("Bắt đầu:", placeholder="09:00", key="n_start", label_visibility="collapsed")
+            n_end = wc2.text_input("Kết thúc:", placeholder="11:00", key="n_end", label_visibility="collapsed")
+
+            if wc3.button("➕", key="btn_add_win", use_container_width=True):
+                if n_start and n_end:
+                    new_win = {"start": n_start, "end": n_end}
+                    if new_win not in current_wins:
+                        current_wins.append(new_win)
+                        schedule_data["nurture_windows"] = current_wins
+                        save_json(SCHEDULE_FILE, schedule_data)
+                        st.toast(f"✅ Đã thêm khung: {n_start}-{n_end}")
+                        st.rerun()
+
+            if current_wins:
+                st.write("**Khung giờ đang có:**")
+                for i, w in enumerate(current_wins):
+                    r1, r2 = st.columns([4, 1])
+                    r1.info(f"🍵 {w['start']} - {w['end']}")
+                    if r2.button("❌", key=f"del_win_{i}"):
+                        current_wins.pop(i)
+                        schedule_data["nurture_windows"] = current_wins
+                        save_json(SCHEDULE_FILE, schedule_data)
+                        st.rerun()
+            else:
+                st.warning("⚠️ Chưa set khung nuôi.")
+
+    st.divider()
+
+    # --------------------------------------------------------------------------
     # PHẦN 2: CẤU HÌNH KÊNH (PER CHANNEL)
     # --------------------------------------------------------------------------
     st.subheader("📺 Cấu hình Kênh TikTok (Từng Kênh)")
@@ -264,73 +339,3 @@ def render_auto_bot_page():
             else: st.error("Thiếu file scheduler_manager.py")
         else:
             time.sleep(0.5); st.rerun()
-
-def render_global_schedule_config():
-    st.markdown("## ⏱️ CẤU HÌNH LỊCH TRÌNH (GLOBAL)")
-    st.info("⏰ Thiết lập này áp dụng chung cho toàn bộ hệ thống Bot quét nguồn và tương tác nuôi nick.")
-
-    schedule_data = load_schedule_json()
-
-    with st.container(border=True):
-        sch_col1, sch_col2 = st.columns(2)
-
-        # --- CỘT 1: GIỜ QUÉT (CRAWL) ---
-        with sch_col1:
-            st.markdown("#### 🕵️ Giờ Quét (Crawl)")
-            st.caption("Thời điểm bot sẽ đi tải video mới (HH:MM).")
-            current_crawls = schedule_data.get("crawl_times", [])
-
-            c_c1, c_c2 = st.columns([2, 1])
-            new_crawl = c_c1.text_input("Thêm giờ (VD: 07:30):", key="new_crawl_input", label_visibility="collapsed", placeholder="07:30")
-            if c_c2.button("➕ Thêm", key="btn_add_crawl", use_container_width=True):
-                if new_crawl and new_crawl not in current_crawls:
-                    current_crawls.append(new_crawl)
-                    current_crawls.sort()
-                    schedule_data["crawl_times"] = current_crawls
-                    save_json(SCHEDULE_FILE, schedule_data)
-                    st.toast(f"✅ Đã thêm giờ: {new_crawl}")
-                    st.rerun()
-
-            if current_crawls:
-                for t in current_crawls:
-                    r1, r2 = st.columns([4, 1])
-                    r1.code(f"🕒 {t}")
-                    if r2.button("❌", key=f"del_crawl_{t}"):
-                        current_crawls.remove(t)
-                        schedule_data["crawl_times"] = current_crawls
-                        save_json(SCHEDULE_FILE, schedule_data)
-                        st.rerun()
-
-        # --- CỘT 2: GIỜ NUÔI (NURTURE) ---
-        with sch_col2:
-            st.markdown("#### 🍵 Giờ Nuôi (Nurture)")
-            st.caption("Khung giờ hệ thống chỉ tương tác, KHÔNG up bài.")
-            current_wins = schedule_data.get("nurture_windows", [])
-
-            wc1, wc2, wc3 = st.columns([2, 2, 1])
-            n_start = wc1.text_input("Bắt đầu:", placeholder="09:00", key="n_start", label_visibility="collapsed")
-            n_end = wc2.text_input("Kết thúc:", placeholder="11:00", key="n_end", label_visibility="collapsed")
-
-            if wc3.button("➕", key="btn_add_win", use_container_width=True):
-                if n_start and n_end:
-                    new_win = {"start": n_start, "end": n_end}
-                    if new_win not in current_wins:
-                        current_wins.append(new_win)
-                        schedule_data["nurture_windows"] = current_wins
-                        save_json(SCHEDULE_FILE, schedule_data)
-                        st.toast(f"✅ Đã thêm khung: {n_start}-{n_end}")
-                        st.rerun()
-
-            if current_wins:
-                for i, w in enumerate(current_wins):
-                    r1, r2 = st.columns([4, 1])
-                    r1.info(f"🍵 {w['start']} - {w['end']}")
-                    if r2.button("❌", key=f"del_win_{i}"):
-                        current_wins.pop(i)
-                        schedule_data["nurture_windows"] = current_wins
-                        save_json(SCHEDULE_FILE, schedule_data)
-                        st.rerun()
-
-    if st.button("💾 LƯU LỊCH TRÌNH HỆ THỐNG", type="primary", use_container_width=True):
-        save_json(SCHEDULE_FILE, schedule_data)
-        st.success("✅ Đã cập nhật lịch trình Global thành công!")

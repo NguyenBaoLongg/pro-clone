@@ -8,7 +8,7 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(CURRENT_DIR)
 
 # Đường dẫn folder profile
-BASE_PROFILES_DIR = os.path.join(PROJECT_ROOT, "tiktok_data")
+BASE_PROFILES_DIR = os.path.join(PROJECT_ROOT,"assets")
 
 if not os.path.exists(BASE_PROFILES_DIR):
     try:
@@ -50,7 +50,7 @@ def open_browser_profile(tiktok_id):
 
             # Vào thẳng trang Login TikTok
             print("🔗 Đang vào trang Login TikTok...")
-            page.goto("https://www.tiktok.com/login", timeout=0)
+            page.goto("https://ai.studio/apps/drive/1Hhu6vCAeBAer4OGUMdjykzC6Ia81Cfsa?fullscreenApplet=true", timeout=0)
 
             print("\n🟢 TRÌNH DUYỆT ĐÃ SẴN SÀNG!")
             print("-" * 60)

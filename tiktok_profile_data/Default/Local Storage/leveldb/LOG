@@ -1,0 +1,4 @@
+2026/02/01-15:05:29.249 15a0 Creating DB D:\workspace\Python\App\only-clone\tiktok_profile_data\Default\Local Storage\leveldb since it was missing.
+2026/02/01-15:05:29.282 15a0 Reusing MANIFEST D:\workspace\Python\App\only-clone\tiktok_profile_data\Default\Local Storage\leveldb/MANIFEST-000001
+2026/02/01-15:05:47.495 15a0 Level-0 table #5: started
+2026/02/01-15:05:47.519 15a0 Level-0 table #5: 79665 bytes OK

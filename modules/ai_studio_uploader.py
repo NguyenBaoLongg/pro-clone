@@ -26,8 +26,6 @@ SETTINGS_PATH = os.path.join(PROJECT_ROOT, "user_settings.json")
 ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
 if not os.path.exists(ASSETS_DIR): os.makedirs(ASSETS_DIR)
 
-# Các folder con
-# Lưu ý: Selenium UC dùng profile folder khác cấu trúc Playwright một chút
 USER_DATA_DIR = os.path.join(ASSETS_DIR, "selenium_user_data")
 TEMP_DIR = os.path.join(ASSETS_DIR, "temp_downloads")
 
@@ -58,15 +56,13 @@ def get_target_video_file(settings_video_path):
         return latest_file
     return None
 
-def kill_chrome_processes():
-    """Giết process Chrome bị treo (Optional)"""
+def click_element_safe(driver, element):
+    """Click bằng JS nếu click thường bị chặn"""
     try:
-        if sys.platform == "win32":
-            subprocess.run("taskkill /f /im chrome.exe", shell=True, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-            time.sleep(1)
-    except: pass
+        element.click()
+    except:
+        driver.execute_script("arguments[0].click();", element)
 
-# --- Hàm hỗ trợ Selenium: Tìm phần tử trong Main Frame hoặc tất cả Iframe ---
 def find_element_recursive(driver, by, value):
     # 1. Tìm ở main content
     try:
@@ -83,334 +79,358 @@ def find_element_recursive(driver, by, value):
             element = driver.find_element(by, value)
             if element.is_displayed():
                 return element
-            # Nếu iframe lồng nhau (nested), có thể cần đệ quy thêm ở đây,
-            # nhưng thường 1 cấp là đủ cho AI Studio.
         except:
             pass
         finally:
-            driver.switch_to.default_content() # Quay lại main để loop tiếp
+            driver.switch_to.default_content()
 
     return None
 
-def click_element_safe(driver, element):
-    """Click bằng JS nếu click thường bị chặn"""
+def force_google_logout(driver):
+    """Đăng xuất Google và xóa sạch Cookies để ép đăng nhập lại"""
+    print("🚪 Đang thực hiện ĐĂNG XUẤT (Logout)...")
     try:
-        element.click()
-    except:
-        driver.execute_script("arguments[0].click();", element)
+        # 1. Truy cập link đăng xuất của Google
+        driver.get("https://accounts.google.com/Logout?hl=en")
+        time.sleep(5)
 
+        # 2. Xóa sạch Cookies của trình duyệt
+        driver.delete_all_cookies()
+        print("🧹 Đã xóa Cookies.")
+        time.sleep(2)
+
+        # 3. Điều hướng lại về trang đăng nhập để sẵn sàng cho vòng lặp sau
+        driver.get("https://accounts.google.com/ServiceLogin")
+        time.sleep(3)
+        print("✅ Đã đăng xuất thành công.")
+    except Exception as e:
+        print(f"⚠️ Lỗi khi đăng xuất: {e}")
+
+# ======================================================
+# HÀM XỬ LÝ ĐĂNG NHẬP (ĐÃ CẬP NHẬT)
+# ======================================================
 def handle_google_login(driver, email, password):
     print("🕵️ Kiểm tra đăng nhập Google...")
     try:
-        # Check URL hoặc input email
-        is_login_page = False
-        if "accounts.google.com" in driver.current_url:
-            is_login_page = True
-        else:
+        # Kiểm tra xem có đang ở trang login không
+        current_url = driver.current_url
+        is_login_page = "accounts.google.com" in current_url or "signin" in current_url or "login" in current_url
+
+        # Nếu không phải trang login, thử tìm ô nhập email để chắc chắn
+        if not is_login_page:
             try:
                 driver.find_element(By.CSS_SELECTOR, 'input[type="email"]')
                 is_login_page = True
             except: pass
 
         if is_login_page:
+            print("🔑 Phát hiện trang đăng nhập, bắt đầu điền thông tin...")
             if not email or not password:
-                print("⚠️ Thiếu Email/Pass. Chờ 60s để nhập tay...")
-                time.sleep(60); return
+                print("⚠️ Thiếu Email/Pass trong file cấu hình!")
+                return False # Trả về False để báo login thất bại
 
-            # Nhập Email
+            # 1. Nhập Email
             try:
                 email_input = WebDriverWait(driver, 10).until(
                     EC.presence_of_element_located((By.CSS_SELECTOR, 'input[type="email"]'))
                 )
                 email_input.clear()
-                email_input.send_keys(email)
+                for char in email: # Nhập từng ký tự để giả người dùng
+                    email_input.send_keys(char)
+                    time.sleep(0.1)
                 time.sleep(1)
                 email_input.send_keys(Keys.ENTER)
                 time.sleep(3)
-            except: pass
+            except:
+                print("⚠️ Không nhập được Email (có thể đã nhập rồi).")
 
-            # Nhập Pass
+            # 2. Nhập Password
             try:
                 pass_input = WebDriverWait(driver, 10).until(
                     EC.visibility_of_element_located((By.CSS_SELECTOR, 'input[type="password"]'))
                 )
                 pass_input.click()
-                pass_input.send_keys(password)
+                for char in password:
+                    pass_input.send_keys(char)
+                    time.sleep(0.1)
                 time.sleep(1)
                 pass_input.send_keys(Keys.ENTER)
                 time.sleep(5)
             except:
-                print("⚠️ Không thấy ô nhập pass hoặc đã login xong.")
+                print("⚠️ Không thấy ô nhập pass (có thể đã login xong).")
 
-            print("✅ Đã Login (hoặc thử login).")
-            # Chờ chuyển hướng
-            try:
-                WebDriverWait(driver, 60).until(EC.url_contains("ai.studio"))
-            except: pass
+            # Kiểm tra url sau khi login
+            if "myaccount.google.com" in driver.current_url or "ai.studio" in driver.current_url:
+                print("✅ Đăng nhập thành công.")
+                return True
         else:
-            print("✅ Đã đăng nhập sẵn.")
+            print("✅ Đã có phiên đăng nhập sẵn.")
+            return True
+
     except Exception as e:
-        print(f"⚠️ Lỗi login (Bỏ qua): {e}")
+        print(f"⚠️ Lỗi trong quá trình login: {e}")
+        return False
 
 def run_ai_studio_uploader():
+    # 1. Load Cấu hình
     target_url, settings_video, gg_email, gg_pass = load_settings()
-
     if not target_url:
-        print("❌ Thiếu AI Studio URL.")
+        print("❌ Thiếu URL AI Studio.")
         return False
 
     final_video_path = get_target_video_file(settings_video)
     if not final_video_path:
-        print(f"❌ LỖI: Không tìm thấy file video nào để upload trong {TEMP_DIR}!")
+        print(f"❌ Không tìm thấy video để upload trong {TEMP_DIR}")
         return False
 
-    print(f"🚀 [Module AI - Selenium] Bắt đầu upload file: {os.path.basename(final_video_path)}")
+    print(f"🎬 Video sẽ upload: {os.path.basename(final_video_path)}")
 
-    # Cấu hình Undetected Chromedriver
+    # Cấu hình Chrome
     options = uc.ChromeOptions()
-    options.add_argument(f"--user-data-dir={USER_DATA_DIR}")
+    options.add_argument(f"--user-data-dir={USER_DATA_DIR}") # Lưu session
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-infobars")
-    # options.add_argument("--headless") # Bỏ comment nếu muốn chạy ẩn (thường không khuyến khích với Google Login)
+    # Tắt dịch và popup restore
+    options.add_argument("--disable-features=Translate")
+    options.add_argument("--disable-session-crashed-bubble")
 
-    driver = None
-    try:
-        driver = uc.Chrome(options=options, use_subprocess=True)
-        driver.maximize_window()
+    # --- VÒNG LẶP RETRY (Tối đa 2 lần) ---
+    MAX_RETRIES = 2
 
-        print("🔗 Truy cập AI Studio...")
-        driver.get(target_url)
-        time.sleep(5)
+    for attempt in range(MAX_RETRIES):
+        print(f"\n{'='*40}")
+        print(f"🚀 BẮT ĐẦU QUY TRÌNH (Lần chạy {attempt + 1}/{MAX_RETRIES})")
+        print(f"{'='*40}")
 
-        # 1. Xử lý nút Log in / Sign in ban đầu (nếu có)
+        driver = None
         try:
-            # Tìm nút có chữ Log in hoặc Sign in
-            login_btn = driver.find_element(By.XPATH, "//button[contains(text(), 'Log in') or contains(text(), 'Sign in')]")
-            click_element_safe(driver, login_btn)
-            time.sleep(3)
-        except: pass
+            # Khởi tạo Browser
+            driver = uc.Chrome(options=options, version_main=144, user_data_dir=USER_DATA_DIR, use_subprocess=True)
+            driver.maximize_window()
 
-        # 2. Xử lý Login Google
-        handle_google_login(driver, gg_email, gg_pass)
-        time.sleep(5)
+            # [LOGIC MỚI] Nếu là lần thử lại, Đăng xuất trước
+            if attempt > 0:
+                force_google_logout(driver)
 
-        # 3. Nút Continue to app (nếu có)
-        try:
-            continue_btn = driver.find_element(By.XPATH, "//button[contains(text(), 'Continue to the app')]")
-            click_element_safe(driver, continue_btn)
-            time.sleep(2)
-        except: pass
+            # 1. Vào trang Web
+            print("🔗 Truy cập AI Studio...")
+            driver.get(target_url)
+            time.sleep(5)
 
-        # 4. Tìm App 'Video Viral Clone'
-        print("🔍 Tìm App 'Video Viral Clone'...")
-        clicked_app = False
-
-        # Thử tìm bằng text chính xác
-        app_btn = find_element_recursive(driver, By.XPATH, "//button[contains(text(), 'Video Viral Clone')]")
-        if app_btn:
-            # Cần switch vào frame chứa nút đó để click (nếu find_element_recursive tìm thấy trong frame)
-            # Do hàm find_element_recursive trả về element nhưng reset về default_content, ta cần logic switch lại
-            # Cách đơn giản hơn với Selenium: Loop lại để thao tác
-
-            # Logic đơn giản hóa: Thử click ở main, nếu lỗi thì tìm trong iframe
+            # 2. Xử lý nút 'Log in' ở trang chủ (nếu có)
             try:
-                app_btn.click() # Thử click trực tiếp (nếu ở main)
-                clicked_app = True
-            except:
-                # Nếu không click được, có thể nó nằm trong iframe, ta lặp lại logic tìm & click
-                iframes = driver.find_elements(By.TAG_NAME, "iframe")
-                for iframe in iframes:
-                    try:
-                        driver.switch_to.frame(iframe)
-                        btn = driver.find_element(By.XPATH, "//button[contains(text(), 'Video Viral Clone')]")
+                login_btns = driver.find_elements(By.XPATH, "//button[contains(text(), 'Log in') or contains(text(), 'Sign in')]")
+                for btn in login_btns:
+                    if btn.is_displayed():
                         click_element_safe(driver, btn)
-                        clicked_app = True
-                        driver.switch_to.default_content()
+                        time.sleep(3)
                         break
-                    except:
-                        driver.switch_to.default_content()
-
-        # Fallback: CSS class text-slate-500
-        if not clicked_app:
-            try:
-                css_btn = driver.find_element(By.CSS_SELECTOR, "button.text-slate-500")
-                if "Video Viral Clone" in css_btn.text:
-                    click_element_safe(driver, css_btn)
-                    clicked_app = True
             except: pass
 
-        time.sleep(3)
+            # 3. Đăng nhập Google
+            handle_google_login(driver, gg_email, gg_pass)
 
-        # 5. Upload Video
-        print("📤 Upload Video...")
-        file_input = find_element_recursive(driver, By.CSS_SELECTOR, 'input[type="file"][accept="video/*"]')
+            # Check xem đã vào được chưa
+            if "accounts.google.com" in driver.current_url and "myaccount" not in driver.current_url:
+                print("❌ Vẫn đang kẹt ở trang Login. Thử lại...")
+                raise Exception("Login Failed")
 
-        # Nếu tìm thấy file_input, ta phải đảm bảo đang ở đúng context (Frame) để send_keys
-        # Logic này hơi phức tạp với hàm đệ quy, nên ta làm thủ công lại cho chắc
-        upload_success = False
+            # Nút 'Continue to app'
+            try:
+                con_btn = driver.find_element(By.XPATH, "//button[contains(text(), 'Continue to the app')]")
+                click_element_safe(driver, con_btn)
+                time.sleep(3)
+            except: pass
 
-        # Check Main Frame
-        try:
-            fi = driver.find_element(By.CSS_SELECTOR, 'input[type="file"][accept="video/*"]')
-            fi.send_keys(final_video_path)
-            upload_success = True
-        except:
-            # Check Iframe
-            iframes = driver.find_elements(By.TAG_NAME, "iframe")
-            for iframe in iframes:
+            # 4. Tìm nút 'Video Viral Clone' (Quan trọng)
+            print("🔄 Tìm chọn chế độ 'Video Viral Clone'...")
+            switched_mode = False
+
+            # Các XPath có thể xảy ra
+            mode_xpaths = [
+                "//*[contains(text(), 'Video Viral Clone')]",
+                "//div[contains(@class, 'template') and contains(., 'Viral')]"
+            ]
+
+            # 4.1 Tìm ở Main Frame
+            for xpath in mode_xpaths:
                 try:
-                    driver.switch_to.frame(iframe)
-                    fi = driver.find_element(By.CSS_SELECTOR, 'input[type="file"][accept="video/*"]')
-                    fi.send_keys(final_video_path)
-                    upload_success = True
-                    driver.switch_to.default_content()
-                    break
-                except:
-                    driver.switch_to.default_content()
-
-        if upload_success:
-            print("✅ Upload thành công!")
-            time.sleep(5)
-        else:
-            print("❌ Lỗi: Không thấy ô Upload.")
-            return False
-
-        # 6. Click 'Bắt đầu Clone Viral'
-        print("▶️ Click 'Bắt đầu Clone Viral'...")
-        clicked_start = False
-
-        # Check Main & Iframes
-        xpath_start = "//button[contains(text(), 'Bắt đầu Clone Viral')]"
-        try:
-            btn = driver.find_element(By.XPATH, xpath_start)
-            click_element_safe(driver, btn)
-            clicked_start = True
-        except:
-            iframes = driver.find_elements(By.TAG_NAME, "iframe")
-            for iframe in iframes:
-                try:
-                    driver.switch_to.frame(iframe)
-                    btn = driver.find_element(By.XPATH, xpath_start)
-                    click_element_safe(driver, btn)
-                    clicked_start = True
-                    driver.switch_to.default_content()
-                    break
-                except:
-                    driver.switch_to.default_content()
-
-        if not clicked_start:
-            print("❌ Không thấy nút Start.")
-            return False
-
-        # 7. Vòng lặp chờ xử lý
-        print("⏳ Chờ AI xử lý (Giữ tương tác)...")
-        clicked_save = False
-
-        # Các từ khóa tìm kiếm
-        save_xpaths = [
-            "//button[contains(text(), 'Lưu vào Sheet')]",
-            "//button[contains(text(), 'Save to Sheet')]",
-            "//button[contains(@class, 'bg-blue-600') and contains(text(), 'Lưu')]"
-        ]
-        resume_xpaths = [
-            "//button[contains(text(), 'Launch')]",
-            "//button[contains(text(), 'Resume')]",
-            "//button[contains(text(), 'Continue')]"
-        ]
-
-        action = ActionChains(driver)
-
-        for i in range(60): # Max 5 phút
-            # --- Check nút SAVE ---
-            # Main frame
-            for xpath in save_xpaths:
-                try:
-                    btn = driver.find_element(By.XPATH, xpath)
-                    if btn.is_displayed():
-                        print(f"✅ Thấy nút Lưu! Click...")
-                        click_element_safe(driver, btn)
-                        clicked_save = True
-                        break
+                    elements = driver.find_elements(By.XPATH, xpath)
+                    for el in elements:
+                        if el.is_displayed():
+                            # Highlight để dễ nhìn
+                            driver.execute_script("arguments[0].style.border='3px solid red'", el)
+                            time.sleep(0.5)
+                            click_element_safe(driver, el)
+                            print("✅ Đã click chọn chế độ (Main Frame).")
+                            switched_mode = True
+                            break
                 except: pass
+                if switched_mode: break
 
-            # Iframes (nếu chưa thấy ở main)
-            if not clicked_save:
+            # 4.2 Tìm trong Iframe (Nếu chưa thấy)
+            if not switched_mode:
+                print("⚠️ Tìm trong Iframe...")
                 iframes = driver.find_elements(By.TAG_NAME, "iframe")
                 for iframe in iframes:
                     try:
                         driver.switch_to.frame(iframe)
-                        for xpath in save_xpaths:
+                        for xpath in mode_xpaths:
                             try:
-                                btn = driver.find_element(By.XPATH, xpath)
-                                if btn.is_displayed():
-                                    print(f"✅ Thấy nút Lưu trong Iframe! Click...")
-                                    click_element_safe(driver, btn)
-                                    clicked_save = True
+                                el = driver.find_element(By.XPATH, xpath)
+                                if el.is_displayed():
+                                    click_element_safe(driver, el)
+                                    print("✅ Đã click chọn chế độ (Iframe).")
+                                    switched_mode = True
+                                    driver.switch_to.default_content()
                                     break
                             except: pass
-                        driver.switch_to.default_content()
-                        if clicked_save: break
-                    except:
-                        driver.switch_to.default_content()
-
-            if clicked_save: break
-
-            # --- Giữ tương tác (Anti-idle) ---
-            try:
-                # Random mouse move
-                width = driver.execute_script("return window.innerWidth")
-                height = driver.execute_script("return window.innerHeight")
-                x_offset = random.randint(10, 100)
-                y_offset = random.randint(10, 100)
-
-                action.move_by_offset(x_offset, y_offset).perform()
-                # Reset offset ảo (ActionChains cộng dồn vị trí) - thực tế chỉ cần move là được
-                action.move_by_offset(-x_offset, -y_offset).perform()
-
-                # Click Resume/Launch nếu bị pause
-                # Check Main
-                for r_xpath in resume_xpaths:
-                    try:
-                        r_btn = driver.find_element(By.XPATH, r_xpath)
-                        if r_btn.is_displayed():
-                            print("🚀 Click Resume..."); click_element_safe(driver, r_btn); time.sleep(1)
-                    except: pass
-
-                # Check Iframes for Resume
-                iframes = driver.find_elements(By.TAG_NAME, "iframe")
-                for iframe in iframes:
-                    try:
-                        driver.switch_to.frame(iframe)
-                        for r_xpath in resume_xpaths:
-                            try:
-                                r_btn = driver.find_element(By.XPATH, r_xpath)
-                                if r_btn.is_displayed():
-                                    print("🚀 Click Resume (Iframe)..."); click_element_safe(driver, r_btn); time.sleep(1)
-                            except: pass
+                        if switched_mode: break
                         driver.switch_to.default_content()
                     except: driver.switch_to.default_content()
 
-            except Exception as e:
-                pass # Bỏ qua lỗi tương tác chuột
+            if not switched_mode:
+                print("❌ KHÔNG TÌM THẤY CHẾ ĐỘ 'Video Viral Clone'!")
+                raise Exception("Mode Selection Failed")
 
-            if i % 2 == 0: print(f"... Chờ ({i+1}/60)")
             time.sleep(5)
 
-        if clicked_save:
-            print("🎉 XONG! File đã được lưu."); time.sleep(5)
-            return True
-        else:
-            print("❌ Timeout: Không thấy nút Lưu sau 5 phút.")
-            return False
+            # 5. Upload Video
+            print("📤 Upload Video...")
+            file_input = None
 
-    except Exception as e:
-        print(f"❌ Lỗi Runtime: {e}")
-        return False
-    finally:
-        if driver:
+            # Tìm ô input file
             try:
-                driver.quit()
+                file_input = driver.find_element(By.CSS_SELECTOR, 'input[type="file"]')
+            except:
+                # Tìm trong iframe
+                iframes = driver.find_elements(By.TAG_NAME, "iframe")
+                for iframe in iframes:
+                    try:
+                        driver.switch_to.frame(iframe)
+                        file_input = driver.find_element(By.CSS_SELECTOR, 'input[type="file"]')
+                        break
+                    except:
+                        driver.switch_to.default_content()
+
+            if file_input:
+                file_input.send_keys(final_video_path)
+                print("✅ Đã gửi file video.")
+                time.sleep(5)
+            else:
+                print("❌ Không tìm thấy ô Upload.")
+                raise Exception("Upload Input Not Found")
+
+            # 6. Click 'Bắt đầu'
+            print("▶️ Kích hoạt xử lý...")
+            start_btn_xpath = "//button[contains(text(), 'Bắt đầu') or contains(text(), 'Start') or contains(text(), 'Clone')]"
+            clicked_start = False
+
+            # Tìm Main
+            try:
+                btns = driver.find_elements(By.XPATH, start_btn_xpath)
+                for btn in btns:
+                    if btn.is_displayed():
+                        click_element_safe(driver, btn)
+                        clicked_start = True
+                        break
             except: pass
+
+            # Tìm Iframe
+            if not clicked_start:
+                iframes = driver.find_elements(By.TAG_NAME, "iframe")
+                for iframe in iframes:
+                    try:
+                        driver.switch_to.frame(iframe)
+                        btns = driver.find_elements(By.XPATH, start_btn_xpath)
+                        for btn in btns:
+                            if btn.is_displayed():
+                                click_element_safe(driver, btn)
+                                clicked_start = True
+                                driver.switch_to.default_content()
+                                break
+                    except: driver.switch_to.default_content()
+                    if clicked_start: break
+
+            if not clicked_start:
+                print("⚠️ Không thấy nút Start (Có thể đã tự chạy).")
+
+            # 7. Chờ kết quả (Loop Wait)
+            print("⏳ Đang chờ kết quả từ AI (Tối đa 5 phút)...")
+            save_xpaths = [
+                "//button[contains(text(), 'Lưu vào Sheet')]",
+                "//button[contains(text(), 'Save to Sheet')]",
+                "//div[contains(text(), 'Success')]"
+            ]
+
+            success = False
+            action = ActionChains(driver)
+
+            for i in range(60): # 60 lần x 5s = 5 phút
+                # Check nút Save
+                for xpath in save_xpaths:
+                    try:
+                        # Check Main
+                        el = driver.find_element(By.XPATH, xpath)
+                        if el.is_displayed():
+                            print(f"🎉 Phát hiện nút Lưu! (Main Frame)")
+                            click_element_safe(driver, el)
+                            success = True
+                            break
+                    except: pass
+
+                    if not success:
+                        # Check Iframe
+                        iframes = driver.find_elements(By.TAG_NAME, "iframe")
+                        for iframe in iframes:
+                            try:
+                                driver.switch_to.frame(iframe)
+                                el = driver.find_element(By.XPATH, xpath)
+                                if el.is_displayed():
+                                    print(f"🎉 Phát hiện nút Lưu! (Iframe)")
+                                    click_element_safe(driver, el)
+                                    success = True
+                                    driver.switch_to.default_content()
+                                    break
+                                driver.switch_to.default_content()
+                            except: driver.switch_to.default_content()
+                    if success: break
+
+                if success: break
+
+                # Anti-Idle (Lắc chuột nhẹ)
+                try:
+                    action.move_by_offset(10, 10).perform()
+                    action.move_by_offset(-10, -10).perform()
+                except: pass
+
+                if i % 2 == 0: print(f"... đang xử lý ({i*5}s)")
+                time.sleep(5)
+
+            if success:
+                print("✅ QUY TRÌNH HOÀN TẤT THÀNH CÔNG!")
+                time.sleep(3)
+                driver.quit()
+                return True
+            else:
+                print("❌ Timeout: Không thấy kết quả sau 5 phút.")
+                raise Exception("Timeout Waiting Results")
+
+        except Exception as e:
+            print(f"❌ LỖI LẦN CHẠY {attempt + 1}: {e}")
+            if driver:
+                try: driver.quit()
+                except: pass
+
+            if attempt < MAX_RETRIES - 1:
+                print(f"🔄 Sẽ thử lại lần thứ {attempt + 2} (kèm Logout)...")
+                time.sleep(5)
+                continue # Quay lại đầu vòng lặp
+            else:
+                print("🛑 Đã hết số lần thử lại. Dừng Tool.")
+                return False
+
+    return False
 
 if __name__ == "__main__":
     run_ai_studio_uploader()

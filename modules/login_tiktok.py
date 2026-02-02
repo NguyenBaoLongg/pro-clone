@@ -7,7 +7,7 @@ CURRENT_FILE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT_DIR = os.path.dirname(CURRENT_FILE_DIR)
 
 # Tên thư mục chứa dữ liệu profile (Giống hệt bên file upload)
-PROFILE_FOLDER_NAME = "tiktok_data/test"
+PROFILE_FOLDER_NAME = "assets/selenium_user_data"
 USER_DATA_DIR = os.path.join(PROJECT_ROOT_DIR, PROFILE_FOLDER_NAME)
 
 # Tạo thư mục nếu chưa có
@@ -32,7 +32,7 @@ def manual_login():
 
     # Khởi tạo Driver
     try:
-        driver = uc.Chrome(options=options, version_main=None, headless=False)
+        driver = uc.Chrome(options=options, version_main=144, headless=False)
     except Exception as e:
         print(f"❌ Lỗi khởi tạo: {e}")
         print("💡 GỢI Ý: Hãy tắt tất cả cửa sổ Chrome đang mở và thử lại.")

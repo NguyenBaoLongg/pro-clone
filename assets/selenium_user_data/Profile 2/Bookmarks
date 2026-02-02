@@ -1,0 +1,37 @@
+{
+   "checksum": "ef780c35b3fb55e18411fed45ad2dabb",
+   "roots": {
+      "bookmark_bar": {
+         "children": [  ],
+         "date_added": "13414404251621042",
+         "date_last_used": "0",
+         "date_modified": "0",
+         "guid": "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
+         "id": "1",
+         "name": "Thanh dấu trang",
+         "type": "folder"
+      },
+      "other": {
+         "children": [  ],
+         "date_added": "13414404251621042",
+         "date_last_used": "0",
+         "date_modified": "0",
+         "guid": "82b081ec-3dd3-529c-8475-ab6c344590dd",
+         "id": "2",
+         "name": "Dấu trang khác",
+         "type": "folder"
+      },
+      "synced": {
+         "children": [  ],
+         "date_added": "13414404251621042",
+         "date_last_used": "0",
+         "date_modified": "0",
+         "guid": "4cf2e351-0e85-532b-bb37-df045d8f8d0f",
+         "id": "3",
+         "name": "Dấu trang trên thiết bị di động",
+         "type": "folder"
+      }
+   },
+   "sync_metadata": "CqYBCoUBCIiBAhJ/IACSAWwKagoOY2hyb21lX3N5bmNfYm0SBTUxIWJtGhIJ3fdXGb5JBgAR3fdXGb5JBgAiNAmYHEUZvkkGABADGa8Aav1vnfmYIAEqHDUxIWJtL2ZkOjkxNjM3MjM1NTk0Njg4OTMxNjEpKv1ZGb5JBgDqAQsItv/7ywYQqLGzGxIAKhhrRCtZQnhjdjI1d21VcGZWQXFSQ0VBPT1IAxKrAQgBEqYBChx5eEovNmZ2a2VjcjdrcDVFUXpCNHRXTHBkYkU9Ek5aOkFEcXRBWnlzK1lYZGI0djlBa1FHb1ZKMUx2RzYrVGthNy90SlMwOUNkYjlyZ2NkZ3BpU1VCSTBwQThMS0dSbWJqYzRlMWQzU3VSVDgYACAAKAAwgevEp9i3kgM4AEAAShxhUkNXTGdoRjliNUlucUtJRHZ1Si9qdlFrRmM9WgBlAAAAABLDAQgCEr4BChxZY1NUb252RVNQd3FDczRMMmNyVmh2NjhMOTg9EmZaOkFEcXRBWndBcU0rZ24rYjk0YjArQW5Yc1lDK3RhVTREQ0ZzV1k4Mk9Fckt4REE0cUFEd1pFenJVVFpUd3g1bzZnaGRpM0g5SVpOOUxJMzUyV2QxTFhUWk0rekpZK2JuVlF3PT0YACAAKAAwgevEp9i3kgM4AEAAShxvUFZraHdCUmJWNjVLQ1dSMitJT05IV29PdTg9WgBlAAAAABLDAQgDEr4BChxuamdEdTg4ZUNydlhwODZwRDdmSEdjcUZwODg9EmZaOkFEcXRBWnlUK2lWQVRDUkV5ZWVOYlFCREdJbFM0VFBFWjFPTk1CQUx0T0txMWtCNW44bDc3K3Bsd2IzRk80NUgxeTEwNXlucVhDY1pCVUFTSUZoV29rOUkyMkhZUTRFQ3ZnPT0YACAAKAAwgevEp9i3kgM4AEAAShx5ek5CMDFjbjU0QTdjUlUwdVQrL1BnbVR0VW89WgBlAAAAADABOAA=",
+   "version": 1
+}

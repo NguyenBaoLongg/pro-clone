@@ -3,11 +3,9 @@ import os
 import sys
 
 def resolve_path(path):
-    # Hàm này giúp tìm đúng đường dẫn file khi đóng gói thành .exe (nếu có)
     if hasattr(sys, '_MEIPASS'):
         return os.path.join(sys._MEIPASS, path)
     return os.path.join(os.path.abspath("."), path)
-
 if __name__ == "__main__":
     print("🚀 [SYSTEM] Đang khởi động Giao diện Web (Streamlit)...")
 

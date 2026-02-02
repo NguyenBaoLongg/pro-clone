@@ -24,7 +24,7 @@ for folder in [UPLOAD_TEMP_DIR, IMAGE_ROOT_DIR, FRAME_DIR, LOGO_DIR, FONT_DIR]:
 
 # Đường dẫn file mẫu và font
 TEMPLATE_FILE = os.path.join(FRAME_DIR, "fr.png")
-FONT_NAME = os.path.join(FONT_DIR, "Inter_18pt-Bold.ttf")
+FONT_NAME = os.path.join(FONT_DIR, "font.ttf")
 
 VIDEO_RESOLUTIONS = {
     "1080x1920 (TikTok/Shorts)": (1080, 1920),

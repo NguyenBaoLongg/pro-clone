@@ -6,6 +6,7 @@ from selenium.common.exceptions import StaleElementReferenceException, NoSuchEle
 import time
 import os
 import random
+import re
 
 # ================= ⚙️ CẤU HÌNH NUÔI NICK =================
 USER_DATA_DIR = os.path.join(os.getcwd(), "tiktok_profile_data")
@@ -15,12 +16,11 @@ CONFIG = {
     "step_delay_max": 5
 }
 
-# ⚠️ CẤU HÌNH TỶ LỆ QUAN TRỌNG (Đã chỉnh sửa cho giống người thật)
 PROBABILITY = {
-    "scroll_up": 0.08,    # 8% lướt lên xem lại
-    "like": 0.15,         # 15% Like (Giảm mạnh để tránh spam)
-    "save": 0.05,         # 5% Lưu
-    "random_mouse": 0.50  # 50% di chuột ngẫu nhiên
+    "scroll_up": 0.08,
+    "like": 0.15,
+    "save": 0.05,
+    "random_mouse": 0.50
 }
 
 class HumanBehavior:
@@ -30,176 +30,139 @@ class HumanBehavior:
         if max_s is None: max_s = CONFIG["step_delay_max"]
         time.sleep(random.uniform(min_s, max_s))
 
-    # ================= 🔍 KIỂM TRA ĐÃ LIKE CHƯA =================
     @staticmethod
     def is_video_liked(driver):
-        """Kiểm tra xem video hiện tại đã được tim chưa (để tránh unlike)"""
         try:
-            # Tìm thẻ chứa trạng thái Like (thường có aria-pressed hoặc class active)
-            # Cách 1: Check nút Button cha
-            like_btns = driver.find_elements(By.XPATH, '//button[contains(@class, "ButtonActionItem")]')
-            for btn in like_btns:
-                aria_label = btn.get_attribute("aria-label")
-                aria_pressed = btn.get_attribute("aria-pressed")
-                # Nếu nút có label chứa "Like" hoặc "Thích" và đang pressed=true -> Đã like
-                if aria_label and ("ike" in aria_label or "hích" in aria_label):
-                    if aria_pressed == "true":
-                        return True
+            # TikTok thường dùng aria-label "Like" hoặc "Thích"
+            btns = driver.find_elements(By.XPATH, '//button[@aria-label[contains(., "ike") or contains(., "hích")]]')
+            for btn in btns:
+                if btn.get_attribute("aria-pressed") == "true":
+                    return True
             return False
         except:
             return False
 
-    # ================= ❤️ LIKE (SMART & SAFE) =================
     @staticmethod
-    def safe_like(driver, max_retries=3):
-        for i in range(max_retries):
-            try:
-                # 1. Kiểm tra xem đã Like chưa? Nếu rồi thì bỏ qua ngay.
-                if HumanBehavior.is_video_liked(driver):
-                    print("      ⚠️ Đã Like trước đó -> Bỏ qua.")
-                    return
-
-                # 2. Tìm element
-                like_containers = driver.find_elements(By.CSS_SELECTOR, '[data-e2e="like-icon"]')
-                if not like_containers:
-                    like_containers = driver.find_elements(By.XPATH, '//span[contains(@class, "SpanIconWrapper")]')
-
-                if not like_containers:
-                    return
-
-                target_element = like_containers[0]
-                if not target_element.is_displayed(): continue
-
-                # 3. Action
-                print(f"      ❤️  QUYẾT ĐỊNH: Thả tim (Lần thử {i+1})")
-                actions = ActionChains(driver)
-                actions.move_to_element(target_element)
-                actions.pause(random.uniform(0.2, 0.5))
-                actions.click()
-                actions.perform()
-
-                HumanBehavior.sleep_random(1, 2)
+    def safe_like(driver):
+        try:
+            if HumanBehavior.is_video_liked(driver):
+                print("      ⚠️ Đã Like trước đó -> Bỏ qua.")
                 return
 
-            except StaleElementReferenceException:
-                time.sleep(1)
-            except Exception as e:
-                print(f"      ⚠️ Lỗi Like: {e}")
-                break
+            like_btn = driver.find_element(By.CSS_SELECTOR, '[data-e2e="like-icon"]')
+            print(f"      ❤️  QUYẾT ĐỊNH: Thả tim")
 
-    # ================= 🔖 SAVE =================
+            # Di chuyển chuột tới rồi mới click để giống người
+            actions = ActionChains(driver)
+            actions.move_to_element(like_btn).pause(random.uniform(0.3, 0.8)).click().perform()
+            HumanBehavior.sleep_random(1, 2)
+        except Exception as e:
+            print(f"      ⚠️ Không tìm thấy nút Like hoặc lỗi: {e}")
+
     @staticmethod
     def safe_save(driver):
         try:
-            save_buttons = driver.find_elements(By.CSS_SELECTOR, '[data-e2e="undefined-icon"]')
-            if not save_buttons:
-                save_buttons = driver.find_elements(By.XPATH, '//button[contains(@class, "ButtonActionItem")]')
-
-            if save_buttons and save_buttons[0].is_enabled():
-                print("      🔖 Lưu video")
-                save_buttons[0].click()
-                HumanBehavior.sleep_random(1, 2)
+            # Nút lưu thường có class chứa "ButtonActionItem"
+            save_btn = driver.find_element(By.XPATH, '//button[.//span[contains(@data-e2e, "save") or contains(@data-e2e, "undefined")]]')
+            print("      🔖 Lưu video")
+            save_btn.click()
+            HumanBehavior.sleep_random(1, 2)
         except: pass
 
-    # ================= 🤖 TƯƠNG TÁC THÔNG MINH =================
     @staticmethod
     def interact_with_video(driver):
-        # Tung xúc xắc tỷ lệ thấp
         rand_val = random.random()
-
-        # Chỉ like nếu random nhỏ hơn 0.15 (15%)
         if rand_val < PROBABILITY["like"]:
             HumanBehavior.safe_like(driver)
-        # Nếu không like, thì có cơ hội nhỏ để Save (nằm trong khoảng 15% -> 20%)
         elif rand_val < (PROBABILITY["like"] + PROBABILITY["save"]):
             HumanBehavior.safe_save(driver)
         else:
             print("      😶 Chỉ xem, không tương tác.")
 
-    # ================= 📱 LƯỚT FEED =================
     @staticmethod
     def browse_feed(driver, duration_seconds):
         print(f"☕ Bắt đầu nuôi nick trong {int(duration_seconds / 60)} phút...")
-
-        if "tiktok.com" not in driver.current_url:
-            driver.get("https://www.tiktok.com/")
-            time.sleep(random.uniform(5, 8))
-
         start_time = time.time()
 
         while time.time() - start_time < duration_seconds:
             try:
                 body = driver.find_element(By.TAG_NAME, 'body')
 
-                # Scroll
+                # Quyết định lướt lên hay xuống
                 if random.random() < PROBABILITY["scroll_up"]:
-                    print("   ⬆️ Lướt lên")
+                    print("   ⬆️ Lướt lên xem lại")
                     body.send_keys(Keys.ARROW_UP)
                 else:
+                    print("   ⬇️ Lướt video tiếp theo")
                     body.send_keys(Keys.ARROW_DOWN)
-                    print("   ⬇️ Video tiếp theo")
 
-                # Thời gian xem ngẫu nhiên (5s - 25s)
-                watch_duration = random.uniform(5, 25)
+                # Xem từ 8 - 30 giây (người thật ít khi lướt dưới 5s trừ khi rác)
+                watch_duration = random.uniform(8, 30)
                 print(f"      👀 Đang xem: {watch_duration:.1f}s")
-
-                # [LOGIC MỚI] Quyết định có tương tác hay không dựa trên thời gian xem
-                # Người thật thường xem lâu mới like. Nếu video chán (xem < 8s) thì ít khi like.
-                should_interact = False
-
-                # Chỉ cân nhắc tương tác nếu xem > 8 giây
-                if watch_duration > 8:
-                    # Tỷ lệ cân nhắc tương tác là 40%
-                    should_interact = random.random() < 0.4
-
-                interact_at = random.uniform(5, watch_duration - 2) if watch_duration > 8 else 0
 
                 slept = 0
                 has_interacted = False
+                interact_at = random.uniform(5, watch_duration - 3)
 
                 while slept < watch_duration:
-                    # Di chuột ngẫu nhiên
                     if random.random() < PROBABILITY["random_mouse"]:
                         try:
                             ac = ActionChains(driver)
-                            ac.move_by_offset(random.randint(-15, 15), random.randint(-15, 15))
-                            ac.perform()
-                            ac.reset_actions()
+                            ac.move_by_offset(random.randint(-10, 10), random.randint(-10, 10)).perform()
                         except: pass
 
                     time.sleep(1)
                     slept += 1
 
-                    # Chỉ tương tác nếu đủ điều kiện
-                    if should_interact and not has_interacted and slept >= interact_at:
+                    # Tương tác nếu xem đủ lâu
+                    if not has_interacted and slept >= interact_at and random.random() < 0.3:
                         HumanBehavior.interact_with_video(driver)
                         has_interacted = True
 
-            except StaleElementReferenceException:
-                time.sleep(1)
-                continue
             except Exception as e:
-                print(f"⚠️ Lỗi feed: {e}")
+                print(f"⚠️ Lỗi trong khi xem: {e}")
                 time.sleep(2)
 
-        print("🏁 Kết thúc nuôi nick.")
+def get_chrome_main_version():
+    """Hàm tự động lấy phiên bản Chrome trên máy để fix lỗi Version Mismatch"""
+    try:
+        # Lệnh này hoạt động trên Windows
+        output = os.popen('reg query "HKEY_CURRENT_USER\\Software\\Google\\Chrome\\BLBeacon" /v version').read()
+        version = re.search(r'\d+\.\d+\.\d+\.\d+', output).group()
+        return int(version.split('.')[0])
+    except:
+        return None # Để uc tự quyết định nếu lỗi
 
 def start_nurturing(minutes=15):
     if not os.path.exists(USER_DATA_DIR): os.makedirs(USER_DATA_DIR)
 
-    options = uc.ChromeOptions()
-    options.add_argument("--no-first-run")
-    options.add_argument("--password-store=basic")
-    options.add_argument("--mute-audio")
+    # Lấy phiên bản Chrome hiện tại để fix lỗi Driver 145 vs Browser 144
+    chrome_version = get_chrome_main_version()
+    print(f"🔍 Phát hiện Chrome Version: {chrome_version}")
 
-    print(f"🚀 Mở Chrome nuôi nick ({minutes} phút)...")
+    options = uc.ChromeOptions()
+    options.add_argument(f"--user-data-dir={USER_DATA_DIR}") # Lưu profile thật
+    options.add_argument("--profile-directory=Default")
+    options.add_argument("--mute-audio")
+    options.add_argument("--disable-notifications")
+
+    # Ẩn dòng chữ "Chrome is being controlled..."
+    options.add_argument("--disable-infobars")
+
     driver = None
     try:
-        driver = uc.Chrome(options=options, user_data_dir=USER_DATA_DIR, use_subprocess=True)
+        # version_main giúp khớp Driver với Browser
+        driver = uc.Chrome(options=options, version_main=chrome_version, use_subprocess=True)
+        driver.maximize_window()
+
         driver.get("https://www.tiktok.com/")
+        time.sleep(5)
+
+        # Kiểm tra xem có bị bắt đăng nhập không (nếu có profile thì thường không)
         HumanBehavior.browse_feed(driver, minutes * 60)
         return True
-    except Exception:
+    except Exception as e:
+        print(f"❌ Lỗi khởi động Chrome: {e}")
         return False
     finally:
         if driver:

@@ -1,10 +1,20 @@
-[
-  {
-    "name_face": "Bích Trang Ly",
-    "tiktok_id": "empowercongdongthammy",
-    "fb_user": "100091740729865",
-    "fb_pass": "Adsup15112024",
-    "fb_2fa": "SM6TUJDE2OZ4FESXSTIWRUOBYDEZHRD7",
-    "hashtag": "empower,thammy"
-  }
-]
+{
+  "current_index":2 ,
+  "accounts": [
+    {
+      "email": "veopre474521@sax.bluespiretrue.com",
+      "password": "Accveo3@",
+      "cookie_or_token": "token_neu_co_3"
+    },
+    {
+      "email": "sm1293844@rrs.shophanam.io.vn",
+      "password": "asi123@##",
+      "cookie_or_token": "token_neu_co_2"
+    },
+    {
+      "email": "veopre474521@sax.bluespiretrue.com",
+      "password": "Accveo3@",
+      "cookie_or_token": "token_neu_co_3"
+    }
+  ]
+}

@@ -22,7 +22,8 @@ try:
 except ImportError as e:
     print(f"⚠️ [SYSTEM ERROR] Không import được module: {e}")
     print("👉 Hãy đảm bảo các file nurture_process.py và run_viral_bot.py nằm cùng thư mục.")
-
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+TEMP_VIDEO_DIR = os.path.join(PROJECT_ROOT, "assets", "temp_downloads")
 
 # ================= CẤU HÌNH =================
 CONFIG_FILE = "config/schedule_config.json"
@@ -119,7 +120,7 @@ class SchedulerManager:
                 if self.stop_event.is_set(): break
                 print(f"   ▶️ Đang xử lý: {vid_link}")
 
-                local_path = download_tiktok_video(vid_link)
+                local_path = download_tiktok_video(vid_link, TEMP_VIDEO_DIR)
                 if not local_path: continue
 
                 # Gọi AI Studio Extract Text

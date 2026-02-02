@@ -1,30 +1,32 @@
 import os
 import requests
 import shutil
-import re
 import json
-from datetime import datetime
-import textwrap
-import PIL.Image
+import ffmpeg
+import random
 import logging
-from PIL import Image, ImageDraw, ImageFont, ImageColor
-logging.getLogger('streamlit').setLevel(logging.ERROR)
-if not hasattr(PIL.Image, 'ANTIALIAS'):
-    PIL.Image.ANTIALIAS = PIL.Image.LANCZOS
-
-from moviepy.editor import AudioFileClip, VideoFileClip, ImageClip, CompositeVideoClip, ColorClip, vfx, concatenate_audioclips, concatenate_videoclips
-import streamlit as st
-import yt_dlp
-
-try:
-    from modules.tiktok_uploader import upload_video_to_tiktok
-    from services.sheet_api import update_tiktok_info
-except Exception as e:
-    def upload_video_to_tiktok(*args, **kwargs): return None
-    def update_tiktok_info(*args, **kwargs): return None
+import textwrap
+from datetime import datetime
 
 # ==============================================================================
-# CẤU HÌNH ĐƯỜNG DẪN
+# 0. SETUP MÔI TRƯỜNG
+# ==============================================================================
+if "FONTCONFIG_FILE" in os.environ: del os.environ["FONTCONFIG_FILE"]
+if "FONTCONFIG_PATH" in os.environ: del os.environ["FONTCONFIG_PATH"]
+
+try:
+    import streamlit as st
+except ImportError:
+    class MockSt:
+        def info(self, msg): print(f"[INFO] {msg}")
+        def error(self, msg): print(f"[ERROR] {msg}")
+        def success(self, msg): print(f"[SUCCESS] {msg}")
+    st = MockSt()
+
+logging.getLogger('streamlit').setLevel(logging.ERROR)
+
+# ==============================================================================
+# 1. CẤU HÌNH ĐƯỜNG DẪN
 # ==============================================================================
 CURRENT_FILE_PATH = os.path.abspath(__file__)
 MODULES_DIR = os.path.dirname(CURRENT_FILE_PATH)
@@ -35,7 +37,6 @@ TEMP_REMIX_DIR = os.path.join(ASSETS_DIR, "temp_remix")
 FRAME_DIR = os.path.join(ASSETS_DIR, "frame")
 LOGO_DIR = os.path.join(ASSETS_DIR, "logo")
 FONT_DIR = os.path.join(ASSETS_DIR, "font")
-
 TARGET_VIDEO_FOLDER = os.path.join(os.path.expanduser("~"), "Videos")
 RENDER_CONFIG_PATH = os.path.join(PROJECT_ROOT, "config", "render_config.json")
 
@@ -43,44 +44,65 @@ for d in [TARGET_VIDEO_FOLDER, TEMP_REMIX_DIR, FRAME_DIR, LOGO_DIR, FONT_DIR]:
     os.makedirs(d, exist_ok=True)
 
 # ==============================================================================
-# HÀM LOAD CẤU HÌNH (ĐÃ CẬP NHẬT ĐỌC 2 CẤU HÌNH TEXT)
+# 2. CÁC HÀM HỖ TRỢ (UTILS)
 # ==============================================================================
+def download_or_copy_file(source, save_path):
+    try:
+        if not source: return False
+        source = str(source).strip()
+        if os.path.exists(source):
+            shutil.copy2(source, save_path)
+            return True
+        print(f"🌐 Downloading: {source}")
+        res = requests.get(source, stream=True, timeout=30)
+        if res.status_code == 200:
+            with open(save_path, 'wb') as f:
+                for chunk in res.iter_content(chunk_size=8192): f.write(chunk)
+            return True
+    except Exception as e:
+        print(f"⚠️ Load Error: {e}")
+    return False
+
+def get_audio_duration(audio_path):
+    try:
+        probe = ffmpeg.probe(audio_path)
+        return float(probe['format']['duration'])
+    except: return 10.0
+
+# --- HÀM WRAP TEXT MỚI (TRẢ VỀ LIST CÁC DÒNG) ---
+def wrap_text_ffmpeg(text, font_size, max_width_px):
+    """
+    Trả về một danh sách các dòng (list of strings) đã được wrap.
+    Giúp tránh lỗi font không hiển thị được ký tự xuống dòng \n.
+    """
+    if not text: return []
+    # Hệ số ước lượng: 1 ký tự rộng khoảng 0.55 * font_size (Arial/Inter Bold)
+    avg_char_width = font_size * 0.55
+    if avg_char_width <= 0: avg_char_width = 10
+
+    max_chars_per_line = int(max_width_px / avg_char_width)
+    if max_chars_per_line < 1: max_chars_per_line = 1
+
+    # Trả về list các dòng text
+    return textwrap.wrap(text, width=max_chars_per_line)
+
 def normalize_url(url):
+    """Chuẩn hóa URL để so sánh chính xác"""
     if not url: return ""
-    url = str(url).lower().strip()
-    url = url.replace("https://", "").replace("http://", "").replace("www.", "")
-    return url.rstrip('/')
+    return str(url).lower().replace("https://", "").replace("http://", "").replace("www.", "").strip().rstrip('/')
 
 def load_render_config(target_channel_url=None):
+    # Cấu hình mặc định (Chỉ dùng khi KHÔNG tìm thấy file JSON)
     default_config = {
-        "channel_url": "default",
-        "title_settings": {"source_start": 0, "source_end": 5.0, "zoom_factor": 1.4, "manual_x_offset": "center", "manual_y_offset": "center"},
-        "content_settings": {"source_start": 5.0, "source_end": "auto", "zoom_factor": 1.1, "manual_x_offset": 0, "manual_y_offset": 0},
-
-        # --- Cấu hình Text Intro (Đoạn 1) ---
-        "text_overlay_settings": {
-            "font_filename": "arialbd.ttf", "font_size": 0, "text_color": "#FFFFFF", "stroke_color": "#000000", "stroke_width": 2,
-            "box_width_percentage": 0.85, "box_y_start": 0.70, "box_y_end": 0.90, "alignment": "center",
-            "shadow_color": "#000000",
-            "shadow_offset_x": 0,
-            "shadow_offset_y": 0
-        },
-
-        # --- [MỚI] Cấu hình Text Content (Đoạn 2) ---
-        "text_content_settings": {
-            "font_filename": "arialbd.ttf", "font_size": 35, "text_color": "#FFFFFF", "stroke_color": "#000000", "stroke_width": 2,
-            "box_width_percentage": 0.85, "box_y_start": 0.15, "box_y_end": 0.30, "alignment": "center",
-            "shadow_color": "#000000",
-            "shadow_offset_x": 0,
-            "shadow_offset_y": 0
-        },
-
-        "assets": {
-            "title_frame_filename": "",   # <--- Frame Intro
-            "content_frame_filename": "", # <--- Frame Main
-            "logo_filename": "", "logo_width": 150, "logo_x": "right", "logo_y": "top", "logo_padding": 50
-        }
+        "channel_url": "Default",
+        "title_settings": {"source_start": 0, "zoom_factor": 1.4, "manual_x_offset": "center", "manual_y_offset": "center"},
+        "content_settings": {"source_start": 5.0, "zoom_factor": 1.1, "manual_x_offset": 0, "manual_y_offset": 0},
+        "text_overlay_settings": {"font_filename": "arialbd.ttf", "font_size": 60, "text_color": "#FFFFFF", "stroke_width": 2, "box_width_percentage": 0.85, "box_y_start": 0.70},
+        "text_content_settings": {"font_filename": "arialbd.ttf", "font_size": 35, "text_color": "#FFFFFF", "stroke_width": 2, "box_width_percentage": 0.85, "box_y_start": 0.15},
+        "assets": {"logo_width": 150}
     }
+
+    print(f"\n🔍 Đang tìm Config cho kênh: {target_channel_url}")
 
     if os.path.exists(RENDER_CONFIG_PATH):
         try:
@@ -88,378 +110,324 @@ def load_render_config(target_channel_url=None):
                 data = json.load(f)
 
             selected_config = None
+            found_name = "Default (First Item)"
+
             if isinstance(data, list):
                 if target_channel_url:
                     target_clean = normalize_url(target_channel_url)
                     for cfg in data:
                         cfg_url = normalize_url(cfg.get("channel_url", ""))
+                        # So sánh chuỗi linh hoạt
                         if cfg_url and (cfg_url in target_clean or target_clean in cfg_url):
                             selected_config = cfg
+                            found_name = cfg.get("channel_url")
                             break
-                    if not selected_config: selected_config = data[0]
-                else: selected_config = data[0]
+
+                    # QUAN TRỌNG: Nếu không tìm thấy URL khớp, lấy cái đầu tiên trong list
+                    if not selected_config and len(data) > 0:
+                        print(f"⚠️ Không tìm thấy URL khớp. Sử dụng config đầu tiên trong danh sách.")
+                        selected_config = data[0]
+                        found_name = selected_config.get("channel_url", "First Item")
+                elif len(data) > 0:
+                    selected_config = data[0]
+
             elif isinstance(data, dict):
                 selected_config = data
+                found_name = "Single Config"
 
             if selected_config:
-                # [QUAN TRỌNG] Cập nhật thêm key text_content_settings
-                keys_to_update = [
-                    "title_settings",
-                    "content_settings",
-                    "assets",
-                    "text_overlay_settings",
-                    "text_content_settings"
-                ]
+                # Merge config tìm được vào default
+                keys_to_update = ["title_settings", "content_settings", "assets", "text_overlay_settings", "text_content_settings"]
                 for key in keys_to_update:
                     if key in selected_config:
                         default_config[key].update(selected_config[key])
-                if "channel_url" in selected_config:
-                    default_config["channel_url"] = selected_config["channel_url"]
+
+                print("="*40)
+                print(f"✅ ĐÃ LOAD CONFIG: {found_name}")
+                print("="*40)
+            else:
+                print("⚠️ File JSON rỗng hoặc sai định dạng.")
+
         except Exception as e:
-            print(f"⚠️ Lỗi đọc config: {e}")
+            print(f"⚠️ Lỗi đọc file JSON config: {e}")
+    else:
+        print(f"⚠️ Không tìm thấy file config tại: {RENDER_CONFIG_PATH}")
+
     return default_config
 
 # ==============================================================================
-# HÀM TẠO ẢNH TEXT (ĐÃ CẬP NHẬT SHADOW)
+# 3. CORE RENDER (ĐÃ CẬP NHẬT VẼ NHIỀU DÒNG - FIX LỖI KÝ TỰ LẠ)
 # ==============================================================================
-def create_text_image(text, output_path, settings, width=1080, height=1920, font_dir_path=None):
-    try:
-        if not text: return None
-        text = str(text).upper().strip()
+# ==============================================================================
+# 3. CORE RENDER (ĐÃ SỬA LOGIC LOOP SEGMENT)
+# ==============================================================================
+def render_segment_to_file(video_filename, audio_filename, output_filename, settings, text_settings, text_content, frame_filename, temp_dir):
+    print(f"   ⚙️ Rendering: {output_filename}")
+    duration = get_audio_duration(audio_filename)
 
-        font_name = settings.get("font_filename", "arialbd.ttf")
-        fixed_font_size = int(settings.get("font_size", 0))
-        text_color = settings.get("text_color", "#FFFFFF")
-        stroke_color = settings.get("stroke_color", "#000000")
-        stroke_width = int(settings.get("stroke_width", 2))
+    # --- FONT ---
+    font_file_clean = "font.ttf"
+    if not os.path.exists(font_file_clean):
+        font_file_clean = "C\\:/Windows/Fonts/arial.ttf"
 
-        # [MỚI] Shadow settings
-        shadow_color = settings.get("shadow_color", None)
-        shadow_off_x = int(settings.get("shadow_offset_x", 3))
-        shadow_off_y = int(settings.get("shadow_offset_y", 3))
+    # --- Params Cắt & Zoom ---
+    s_start = float(settings.get("source_start", 0))
+    raw_end = settings.get("source_end", "auto") # Lấy thêm tham số source_end
 
-        box_w_pct = float(settings.get("box_width_percentage", 0.8))
-        box_y_start = float(settings.get("box_y_start", 0.68))
-        box_y_end = float(settings.get("box_y_end", 0.90))
-        align = settings.get("alignment", "center").lower()
+    zoom = float(settings.get("zoom_factor", 1.0))
+    speed = random.uniform(1.02, 1.05)
 
-        font_path = os.path.join(font_dir_path, font_name) if font_dir_path else font_name
-        if not os.path.exists(font_path): font_path = "arialbd.ttf"
+    target_w = 1080
+    scaled_w = int(target_w * zoom)
+    if scaled_w % 2 != 0: scaled_w += 1
 
-        max_text_width = int(width * box_w_pct)
-        font_size = fixed_font_size if fixed_font_size > 0 else int(width / 20)
+    # --- 1. Input (BỎ stream_loop=-1 ở đây) ---
+    # Ta không loop ngay từ đầu mà sẽ loop sau khi cắt
+    v_in = ffmpeg.input(video_filename)
+    a_in = ffmpeg.input(audio_filename)
 
-        try: font = ImageFont.truetype(font_path, font_size)
-        except: font = ImageFont.load_default()
+    # --- 2. Xử lý Cắt (Trim) ---
+    # Logic: Cắt đúng đoạn yêu cầu -> Reset thời gian về 0 -> Loop đoạn đó
 
-        avg_char_w = font.getlength("A")
-        approx_chars = int(max_text_width / avg_char_w)
-        wrapped_lines = textwrap.wrap(text, width=approx_chars)
-        final_text = "\n".join(wrapped_lines)
+    if raw_end != "auto" and raw_end is not None:
+        # Trường hợp 1: Cắt có điểm đầu và điểm cuối (Ví dụ: 2s - 7s)
+        s_end = float(raw_end)
+        v = v_in.filter('trim', start=s_start, end=s_end)
+    else:
+        # Trường hợp 2: Cắt từ điểm đầu đến hết video (Ví dụ: 9s - End)
+        v = v_in.filter('trim', start=s_start)
 
-        img = Image.new('RGBA', (width, height), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
+    # --- 3. Reset Timestamp & Loop Segment ---
+    v = v.filter('setpts', 'PTS-STARTPTS') # Đưa đoạn cắt về giây thứ 0
 
-        bbox = draw.multiline_textbbox((0, 0), final_text, font=font, align=align, stroke_width=stroke_width)
-        text_w = bbox[2] - bbox[0]
-        text_h = bbox[3] - bbox[1]
+    # Filter 'loop': lặp lại đoạn video đã cắt vô hạn lần
+    # loop=-1: Vô hạn
+    # size=32767: Bộ nhớ đệm khung hình (đủ lớn cho các đoạn video ngắn viral)
+    # start=0: Lặp lại từ đầu đoạn cắt
+    v = v.filter('loop', loop=-1, size=32767, start=0)
 
-        box_top_y = int(height * box_y_start)
-        box_height = int(height * (box_y_end - box_y_start))
-        y = box_top_y + (box_height - text_h) / 2
+    # --- 4. Các hiệu ứng hình ảnh (Zoom, Speed, Noise...) ---
+    v = v.filter('setpts', f'PTS/{speed}') \
+        .filter('scale', width=scaled_w, height=-2) \
+        .filter('eq', contrast=1.05) \
+        .filter('noise', alls=5, allf='t+u')
 
-        if align == 'left': x = (width - max_text_width) / 2
-        elif align == 'right': x = (width + max_text_width) / 2 - text_w
-        else: x = (width - text_w) / 2
+    # --- 5. Tạo Nền & Overlay ---
+    # Tạo nền đen dài bằng Audio (để đảm bảo video dừng khi hết audio)
+    bg = ffmpeg.input(f'color=c=black:s=1080x1920:d={duration}', f='lavfi')
 
-        # [MỚI] Vẽ Shadow trước (nếu có)
-        if shadow_color:
-            draw.multiline_text(
-                (x + shadow_off_x, y + shadow_off_y),
-                final_text,
-                font=font,
-                align=align,
-                fill=shadow_color,
-                stroke_width=stroke_width,  # <--- SỬA TẠI ĐÂY (dùng biến stroke_width thay vì số 0)
-                stroke_fill=shadow_color    # <--- THÊM DÒNG NÀY (tô màu viền của bóng trùng màu bóng)
+    raw_x = settings.get("manual_x_offset", "center")
+    raw_y = settings.get("manual_y_offset", "center")
+    x_expr = '(W-w)/2' if str(raw_x) == 'center' else f'(W-w)/2 + {raw_x}'
+    y_expr = '(H-h)/2' if str(raw_y) == 'center' else f'(H-h)/2 + {raw_y}'
+
+    # Layer 1: Nền đen + Video (dùng shortest=1 để cắt theo cái nào ngắn nhất - ở đây là bg/audio)
+    v = ffmpeg.overlay(bg, v, x=x_expr, y=y_expr, shortest=1)
+
+    # --- 6. Overlay Khung (Frame) ---
+    if frame_filename and os.path.exists(frame_filename):
+        print(f"      🖼️ Overlay Frame: {frame_filename}")
+        fr = ffmpeg.input(frame_filename).filter('scale', 1080, 1920)
+        v = ffmpeg.overlay(v, fr)
+
+    # --- 7. Draw Text (Giữ nguyên logic vẽ chữ cũ) ---
+    if text_content:
+        t_color = text_settings.get("text_color", "#FFFFFF").replace("#", "0x")
+        f_size = int(text_settings.get("font_size", 60))
+        border_w = int(text_settings.get("stroke_width", 2))
+        box_w_pct = float(text_settings.get("box_width_percentage", 0.85))
+        y_start_pct = float(text_settings.get("box_y_start", 0.7))
+
+        max_text_width = int(1080 * box_w_pct)
+        safe_text = str(text_content).replace("'", "").replace(":", "").replace("%", "").strip().upper()
+        wrapped_lines = wrap_text_ffmpeg(safe_text, f_size, max_text_width)
+
+        start_y_px = 1920 * y_start_pct
+        line_spacing_px = f_size * 1.2
+
+        for i, line in enumerate(wrapped_lines):
+            current_line_y = start_y_px + (i * line_spacing_px)
+            v = v.drawtext(
+                text=line, fontfile=font_file_clean, fontsize=f_size,
+                fontcolor=t_color, borderw=border_w, bordercolor="black",
+                shadowcolor="black", shadowx=2, shadowy=2,
+                x='(w-text_w)/2', y=str(current_line_y), fix_bounds=True
             )
 
-        # Vẽ Text chính
-        draw.multiline_text((x, y), final_text, font=font, align=align, fill=text_color, stroke_width=stroke_width, stroke_fill=stroke_color)
-        img.save(output_path, "PNG")
-        return output_path
-    except Exception as e:
-        print(f"⚠️ Lỗi tạo text image: {e}")
-        return None
-
-# ==============================================================================
-# HELPER FUNCTIONS
-# ==============================================================================
-def convert_drive_link(url):
-    if "drive.google.com" in url:
-        match = re.search(r'/file/d/([a-zA-Z0-9_-]+)', url)
-        if match: return f"https://drive.google.com/uc?export=download&id={match.group(1)}"
-    return url
-
-def download_or_copy_file(source, save_path):
     try:
-        if not source: return False
-        source = str(source).strip()
-        if os.path.exists(source): shutil.copy2(source, save_path); return True
-        if "drive.google.com" in source: source = convert_drive_link(source)
-        if source.startswith("http"):
-            ydl_opts = {'outtmpl': save_path, 'format': 'best[ext=mp4]/best', 'quiet': True, 'no_warnings': True}
-            if os.path.exists(save_path): os.remove(save_path)
-            try:
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl: ydl.download([source])
-                if os.path.exists(save_path) and os.path.getsize(save_path) > 1000: return True
-            except: pass
-            try:
-                res = requests.get(source, stream=True, timeout=30)
-                if res.status_code == 200:
-                    with open(save_path, 'wb') as f:
-                        for chunk in res.iter_content(chunk_size=8192): f.write(chunk)
-                    return os.path.exists(save_path)
-            except: pass
-    except: pass
-    return False
+        (
+            ffmpeg
+            .output(v, a_in, output_filename, t=duration, r=30, vcodec='libx264', acodec='aac', pix_fmt='yuv420p', preset='ultrafast')
+            .overwrite_output()
+            .run(capture_stdout=True, capture_stderr=True)
+        )
+        return True
+    except ffmpeg.Error as e:
+        print(f"❌ FFmpeg Log:\n{e.stderr.decode('utf8')}")
+        return False
 
-def process_video_segment(source_clip, target_audio_duration, settings):
-    s_start = float(settings.get("source_start", 0))
-    s_end_raw = settings.get("source_end", "auto")
-    zoom = float(settings.get("zoom_factor", 1.0))
-    x_pos = settings.get("manual_x_offset", "center")
-    y_pos = settings.get("manual_y_offset", "center")
-
-    if str(x_pos).lstrip('-').isdigit(): x_pos = int(x_pos)
-    if str(y_pos).lstrip('-').isdigit(): y_pos = int(y_pos)
-
-    # [MỚI] Logic source_end: Auto, Số Dương, hoặc Số Âm (Cắt đuôi)
-    if s_end_raw == "auto" or str(s_end_raw) == "0":
-        s_end = source_clip.duration
-    elif float(s_end_raw) < 0:
-        # Nếu là số âm (VD: -5) => Lấy duration - 5
-        s_end = source_clip.duration + float(s_end_raw)
-    else:
-        s_end = float(s_end_raw)
-
-    # Logic: Nếu s_start âm (VD: -5) => Bắt đầu từ 5s cuối
-    if s_start < 0: s_start = source_clip.duration + s_start
-
-    # Validate tránh lỗi
-    if s_start >= source_clip.duration: s_start = 0
-    if s_end <= s_start: s_end = source_clip.duration
-
-    raw_segment = source_clip.subclip(s_start, s_end)
-
-    if raw_segment.duration < target_audio_duration:
-        try:
-            reversed_segment = raw_segment.fx(vfx.time_mirror)
-            processed_segment = concatenate_videoclips([raw_segment, reversed_segment]).without_audio().fx(vfx.loop, duration=target_audio_duration)
-        except:
-            processed_segment = raw_segment.without_audio().fx(vfx.loop, duration=target_audio_duration)
-    else:
-        processed_segment = raw_segment.without_audio().subclip(0, target_audio_duration)
-
-    return processed_segment.resize(zoom).set_position((x_pos, y_pos))
-
-# ==================================================================================
-# MAIN REMIX FUNCTION (FINAL - 2 TEXT, 2 FRAME, SHADOW)
-# ==================================================================================
+# ==============================================================================
+# 4. MAIN FLOW (PIPELINE)
+# ==============================================================================
 def create_video_from_source_video(
-        audio_url, source_video_url, resolution_tuple, output_filename="video_remix.mp4",
-
-        # --- ASSETS THỦ CÔNG ---
-        title_frame_path=None,   # Frame Đoạn 1
-        content_frame_path=None, # Frame Đoạn 2
-
-        # --- TEXT ---
-        title_tiktok=None,    # Text Đoạn 1 (Intro)
-        content_text=None,    # [MỚI] Text Đoạn 2 (Content)
-
-        # --- THAM SỐ KHÁC ---
-        cover_image_path=None, text_overlay_path=None, logo_path=None, remix_type="Nhiều thoại",
-        title_audio_url=None, script_url=None, row_index=None, target_channel_url=None
+        audio_url, source_video_url, resolution_tuple=(1080, 1920),
+        output_filename=None,
+        title_frame_path=None, content_frame_path=None,
+        title_tiktok=None, content_text=None,
+        logo_path=None, title_audio_url=None, script_url=None, row_index=None, target_channel_url=None, **kwargs
 ):
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    temp_asset_dir = os.path.join(TEMP_REMIX_DIR, timestamp)
-    os.makedirs(temp_asset_dir, exist_ok=True)
+    # Setup
+    timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if not output_filename: output_filename = f"remix_{timestamp_str}.mp4"
 
-    status_text = st.empty()
-    status_text.info(f"📂 [Remix] Đang xử lý dòng {row_index}...")
+    temp_dir = os.path.join(TEMP_REMIX_DIR, f"task_{timestamp_str}")
+    os.makedirs(temp_dir, exist_ok=True)
+    original_cwd = os.getcwd()
 
-    # 1. LOAD CONFIG
-    if not target_channel_url and script_url: target_channel_url = script_url
-    config = load_render_config(target_channel_url)
-
-    ASSETS_CFG = config["assets"]
-
-    # [QUAN TRỌNG] Tách config text 1 và text 2
-    TEXT_INTRO_CFG = config["text_overlay_settings"]
-    TEXT_CONTENT_CFG = config.get("text_content_settings", TEXT_INTRO_CFG)
-
-    # --- CHUẨN BỊ PATHS (Ưu tiên tham số truyền vào > Config) ---
-    # Frame 1
-    t_frame_name = ASSETS_CFG.get("title_frame_filename", "")
-    REAL_TITLE_FRAME = title_frame_path
-    if not REAL_TITLE_FRAME and t_frame_name: REAL_TITLE_FRAME = os.path.join(FRAME_DIR, t_frame_name)
-
-    # Frame 2
-    c_frame_name = ASSETS_CFG.get("content_frame_filename", "")
-    REAL_CONTENT_FRAME = content_frame_path
-    if not REAL_CONTENT_FRAME and c_frame_name: REAL_CONTENT_FRAME = os.path.join(FRAME_DIR, c_frame_name)
-
-    # Logo
-    logo_name = ASSETS_CFG.get("logo_filename", "")
-    REAL_LOGO_PATH = logo_path
-    if not REAL_LOGO_PATH and logo_name: REAL_LOGO_PATH = os.path.join(LOGO_DIR, logo_name)
-
-    final_video_obj = None
-    clips_to_close = []
+    print(f"\n📂 TEMP DIR: {temp_dir}")
+    print(f"🚀 [Pipeline] Row {row_index}...")
+    final_path = os.path.join(TARGET_VIDEO_FOLDER, output_filename)
 
     try:
-        def_w, def_h = 1080, 1920
+        # B1. Download Resources
+        p_vid_name = "vid.mp4"
+        p_aud_main_name = "aud_main.mp3"
+        p_aud_title_name = "aud_title.mp3"
 
-        # --- TẢI FILE ---
-        audio_clips = []
-
-        # Audio 1: Title
+        download_or_copy_file(source_video_url, os.path.join(temp_dir, p_vid_name))
+        download_or_copy_file(audio_url, os.path.join(temp_dir, p_aud_main_name))
+        has_intro = False
         if title_audio_url:
-            t_path = os.path.join(temp_asset_dir, "title.mp3")
-            if download_or_copy_file(title_audio_url, t_path):
-                t_clip = AudioFileClip(t_path)
-                audio_clips.append(t_clip); clips_to_close.append(t_clip)
+            download_or_copy_file(title_audio_url, os.path.join(temp_dir, p_aud_title_name))
+            has_intro = True
 
-        # Audio 2: Content
-        c_path = os.path.join(temp_asset_dir, "content.mp3")
-        if not download_or_copy_file(audio_url, c_path): raise Exception("❌ Lỗi: Thiếu Content Audio")
-        c_clip = AudioFileClip(c_path)
-        audio_clips.append(c_clip); clips_to_close.append(c_clip)
+        # B2. Load & Merge Config
+        cfg = load_render_config(target_channel_url)
+        assets = cfg.get("assets", {})
 
-        # Video Gốc
-        local_video_path = os.path.join(temp_asset_dir, "bg_video.mp4")
-        if not download_or_copy_file(source_video_url, local_video_path): raise Exception("❌ Lỗi: Thiếu Video Gốc")
-        source_clip = VideoFileClip(local_video_path)
-        clips_to_close.append(source_clip)
+        # --- LOGIC TÌM ASSET ---
+        def find_asset_src(arg, key, default_folder):
+            # 1. Ưu tiên tham số truyền trực tiếp
+            if arg:
+                if os.path.exists(arg): return arg
+                filename = os.path.basename(arg)
+                potential_path = os.path.join(default_folder, filename)
+                if os.path.exists(potential_path): return potential_path
 
-        # --- XỬ LÝ SEGMENTS ---
-        final_segments = []
+            # 2. Lấy từ Config JSON
+            val = assets.get(key)
+            if val:
+                if os.path.exists(val): return val
+                p = os.path.join(default_folder, val)
+                if os.path.exists(p): return p
+            return None
 
-        # =========================================================
-        # ĐOẠN 1: INTRO (Chỉ chạy khi có audio title)
-        # =========================================================
-        if len(audio_clips) > 1:
-            dur_title = audio_clips[0].duration
+        print("-" * 30)
+        print("🔍 CHECK ASSETS:")
+        src_t_frame = find_asset_src(title_frame_path, "title_frame_filename", FRAME_DIR)
+        src_c_frame = find_asset_src(content_frame_path, "content_frame_filename", FRAME_DIR)
+        src_logo = find_asset_src(logo_path, "logo_filename", LOGO_DIR)
 
-            # 1. Video Nền (Zoom/Cắt theo title_settings)
-            vid_title = process_video_segment(source_clip, dur_title, config["title_settings"])
-            layers_title = [vid_title]
+        # Font: Ưu tiên font trong config content
+        src_font_name = cfg["text_content_settings"].get("font_filename", "arialbd.ttf")
+        print(f"   Font: {src_font_name}")
+        print("-" * 30)
 
-            # 2. Frame Intro
-            if REAL_TITLE_FRAME and os.path.exists(REAL_TITLE_FRAME):
-                layers_title.append(ImageClip(REAL_TITLE_FRAME, transparent=True).set_duration(dur_title).set_position("center"))
+        # B3. Copy Assets -> Temp
+        local_t_frame_name = "frame_intro.png" if src_t_frame else None
+        if src_t_frame: shutil.copy2(src_t_frame, os.path.join(temp_dir, local_t_frame_name))
 
-            # 3. TEXT INTRO (Dùng text_overlay_settings)
-            txt_intro_str = title_tiktok if title_tiktok else (os.path.splitext(os.path.basename(source_video_url))[0] if source_video_url else "")
-            txt_intro_str = txt_intro_str.replace("_", " ").strip()
+        local_c_frame_name = "frame_content.png" if src_c_frame else None
+        if src_c_frame: shutil.copy2(src_c_frame, os.path.join(temp_dir, local_c_frame_name))
 
-            if txt_intro_str:
-                path_txt_1 = os.path.join(temp_asset_dir, "txt_intro.png")
-                # Dùng TEXT_INTRO_CFG
-                if create_text_image(txt_intro_str, path_txt_1, TEXT_INTRO_CFG, width=def_w, height=def_h, font_dir_path=FONT_DIR):
-                    layers_title.append(ImageClip(path_txt_1, transparent=True).set_duration(dur_title).set_position("center"))
+        # Copy Font
+        font_src_path = None
+        possible_fonts = [
+            os.path.join(FONT_DIR, src_font_name),
+            os.path.join(PROJECT_ROOT, "config", src_font_name),
+            os.path.join("C:\\Windows\\Fonts", src_font_name),
+            os.path.join("C:\\Windows\\Fonts", "arial.ttf")
+        ]
+        for p in possible_fonts:
+            if os.path.exists(p):
+                font_src_path = p
+                break
+        if font_src_path:
+            shutil.copy2(font_src_path, os.path.join(temp_dir, "font.ttf"))
+        else:
+            print("⚠️ Không tìm thấy font. Sẽ dùng font mặc định hệ thống.")
 
-            # Gói lại đoạn Intro
-            comp_title = CompositeVideoClip(layers_title, size=(def_w, def_h)).set_duration(dur_title).set_audio(audio_clips[0])
-            final_segments.append(comp_title)
-            clips_to_close.append(comp_title)
+        # B4. RENDER SEGMENTS
+        os.chdir(temp_dir)
+        segs = []
 
-        # =========================================================
-        # ĐOẠN 2: CONTENT (Luôn chạy)
-        # =========================================================
-        dur_content = audio_clips[-1].duration
+        # Segment 1: Intro (Nếu có)
+        if has_intro:
+            out = "seg1.mp4"
+            if render_segment_to_file(p_vid_name, p_aud_title_name, out, cfg["title_settings"], cfg["text_overlay_settings"], title_tiktok, local_t_frame_name, temp_dir):
+                segs.append(out)
 
-        # 1. Video Nền (Zoom/Cắt theo content_settings)
-        vid_content = process_video_segment(source_clip, dur_content, config["content_settings"])
-        layers_content = [vid_content]
+        # Segment 2: Content
+        out2 = "seg2.mp4"
+        if render_segment_to_file(p_vid_name, p_aud_main_name, out2, cfg["content_settings"], cfg["text_content_settings"], content_text, local_c_frame_name, temp_dir):
+            segs.append(out2)
+        else:
+            raise Exception("Lỗi Render Content (Main Segment Failed)")
 
-        # 2. Frame Content
-        if REAL_CONTENT_FRAME and os.path.exists(REAL_CONTENT_FRAME):
-            layers_content.append(ImageClip(REAL_CONTENT_FRAME, transparent=True).set_duration(dur_content).set_position("center"))
-        elif REAL_TITLE_FRAME and os.path.exists(REAL_TITLE_FRAME):
-            layers_content.append(ImageClip(REAL_TITLE_FRAME, transparent=True).set_duration(dur_content).set_position("center"))
+        # B5. CONCAT SEGMENTS
+        with open("list.txt", "w", encoding="utf-8") as f:
+            for s in segs: f.write(f"file '{s}'\n")
 
-        # 3. [MỚI] TEXT CONTENT (Dùng text_content_settings)
-        # Nếu truyền content_text thì dùng, nếu không thì dùng lại title (tùy chọn)
-        txt_content_str = content_text
-
-        if txt_content_str:
-            path_txt_2 = os.path.join(temp_asset_dir, "txt_content.png")
-            # Dùng TEXT_CONTENT_CFG (vị trí khác, font khác)
-            if create_text_image(txt_content_str, path_txt_2, TEXT_CONTENT_CFG, width=def_w, height=def_h, font_dir_path=FONT_DIR):
-                layers_content.append(ImageClip(path_txt_2, transparent=True).set_duration(dur_content).set_position("center"))
-
-        # Gói lại đoạn Content
-        comp_content = CompositeVideoClip(layers_content, size=(def_w, def_h)).set_duration(dur_content).set_audio(audio_clips[-1])
-        final_segments.append(comp_content)
-        clips_to_close.append(comp_content)
-
-        # =========================================================
-        # GHÉP VÀ RENDER
-        # =========================================================
-        final_timeline_video = concatenate_videoclips(final_segments)
-        target_duration = final_timeline_video.duration
-        final_layers = [final_timeline_video]
-
-        # Logo (Overlay lên tất cả)
-        logo_w = int(ASSETS_CFG.get("logo_width", 0))
-        if REAL_LOGO_PATH and os.path.exists(REAL_LOGO_PATH) and logo_w > 0:
-            logo_clip = ImageClip(REAL_LOGO_PATH, transparent=True).set_duration(target_duration).resize(width=logo_w)
-
-            lx, ly = ASSETS_CFG.get("logo_x", "right"), ASSETS_CFG.get("logo_y", "top")
-            pos_params = {}
-            if str(lx).lstrip('-').isdigit(): pos_params['x'] = int(lx)
-            if str(ly).lstrip('-').isdigit(): pos_params['y'] = int(ly)
-
-            if not pos_params:
-                logo_clip = logo_clip.set_position((lx, ly))
-                if lx != "center" and ly != "center":
-                    pad = int(ASSETS_CFG.get("logo_padding", 50))
-                    logo_clip = logo_clip.margin(right=pad, top=pad, left=pad, bottom=pad, opacity=0)
-            else:
-                logo_clip = logo_clip.set_position((pos_params.get('x', lx), pos_params.get('y', ly)))
-
-            final_layers.append(logo_clip)
-
-        status_text.info(f"🚀 Đang Render Video ({round(target_duration)}s)...")
-        final_video_obj = CompositeVideoClip(final_layers, size=(def_w, def_h)).set_duration(target_duration)
-
-        final_output_path = os.path.join(TARGET_VIDEO_FOLDER, output_filename)
-        final_video_obj.write_videofile(
-            final_output_path, fps=30, codec='libx264', audio_codec='aac', preset='ultrafast', threads=4, logger=None
+        print("🔗 Concatenating...")
+        (
+            ffmpeg.input("list.txt", format='concat', safe=0)
+            .output("concat.mp4", c='copy').overwrite_output().run(quiet=True)
         )
 
-        status_text.success(f"✅ Xong: {final_output_path}")
+        # B6. OVERLAY LOGO (Nếu có)
+        local_logo_name = "logo.png" if src_logo else None
+        if src_logo: shutil.copy2(src_logo, local_logo_name)
 
-        # if row_index and script_url:
-        #     link = upload_video_to_tiktok(final_output_path, title_tiktok or "Remix Video")
-        #     if link: update_tiktok_info(script_url, row_index, link_tiktok=link)
+        if local_logo_name and os.path.exists(local_logo_name):
+            print("🏷️ Logo Overlay...")
+            lw = int(assets.get("logo_width", 150))
+            (
+                ffmpeg.input("concat.mp4")
+                .overlay(ffmpeg.input(local_logo_name).filter('scale', lw, -1), x='main_w-overlay_w-30', y='30')
+                .output(final_path, vcodec='libx264', acodec='copy', preset='ultrafast')
+                .overwrite_output().run(capture_stdout=True, capture_stderr=True)
+            )
+        else:
+            shutil.move("concat.mp4", final_path)
 
-        return final_output_path
+        if os.path.exists(final_path):
+            print(f"✅ DONE: {final_path}")
+            return final_path
 
     except Exception as e:
-        status_text.error(f"❌ Lỗi Remix: {e}")
+        print(f"❌ ERROR: {e}")
         import traceback; traceback.print_exc()
-        raise e
-    # finally:
-    #     for c in clips_to_close:
-    #         try: c.close()
-    #         except: pass
-    #     if final_video_obj:
-    #         try: final_video_obj.close()
-    #         except: pass
-    #     gc.collect()
-    #     if os.path.exists(temp_asset_dir):
-    #         try: shutil.rmtree(temp_asset_dir, ignore_errors=True)
-    #         except: pass
-    #
+    finally:
+        os.chdir(original_cwd)
+        if os.path.exists(temp_dir): shutil.rmtree(temp_dir, ignore_errors=True)
+
+# ==============================================================================
+# TEST
+# ==============================================================================
+if __name__ == "__main__":
+    LINK = "https://www.tiktok.com/@blogtamsu.nghenghiep"
+    VID = r"D:\US\Lõm Hóp\Videos\a.mp4"
+    AUD1 = "http://45.77.255.186/media/audio/tiktok_Ch%E1%BA%BFt_c%C6%B0%E1%BB%9Di_v%E1%BB%9Bi_thanh__2033f1b2d992.mp3"
+    AUD2 = "http://45.77.255.186/media/audio/tiktok_Tr%E1%BB%9Di_%C4%91%E1%BA%A5t_%C6%A1i_ai_d%E1%BA%A1y_fb1aec8fc280.mp3"
+
+    TEST_FRAME_NAME = "nfdkj.png"
+
+    create_video_from_source_video(
+        audio_url=AUD2, title_audio_url=AUD1, source_video_url=VID,
+        title_tiktok="TEST TEXT WRAP FIXED LIST MODE",
+        content_text="TEST TEXT WRAP FIXED LIST MODE",
+        row_index=1, target_channel_url=LINK,
+
+        title_frame_path=TEST_FRAME_NAME,
+        content_frame_path=TEST_FRAME_NAME
+    )
